@@ -1,6 +1,6 @@
 "use client";
 
-// Print view: one letter per page on parish letterhead. ?id=12 for one letter, ?status=approved for all.
+// Print view: one letter per page on parish letterhead. ?id=12, ?ids=12,13,14, or ?status=approved for all.
 import { useParams, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
@@ -11,13 +11,15 @@ import { Button } from "@/components/ui";
 export default function PrintLettersPage() {
   const { id } = useParams<{ id: string }>();
   const search = useSearchParams();
-  const one = search.get("id");
-  const status = search.get("status") ?? "approved";
+  const wanted = new Set([...(search.get("ids") ?? "").split(","), search.get("id") ?? ""].filter(Boolean));
+  const status = search.get("status");
   const { user } = useUser();
-  const { data } = useSWR<Letter[]>(user ? [`/api/parishes/${id}/letters?status=${status}`, user.id] : null, swrFetcher);
+  const { data } = useSWR<Letter[]>(
+    user ? [`/api/parishes/${id}/letters${status ? `?status=${status}` : ""}`, user.id] : null, swrFetcher,
+  );
 
   if (!data) return <main className="p-8">Loading...</main>;
-  const letters = one ? data.filter((l) => String(l.id) === one) : data;
+  const letters = wanted.size ? data.filter((l) => wanted.has(String(l.id))) : data;
   const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
   return (

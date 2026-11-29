@@ -35,13 +35,16 @@ export default function ParishDashboardPage() {
           title={`${parish.name}, ${parish.town}`}
           sub={`${parish.diocese} · ${parish.households.toLocaleString()} registered households`}
         />
-        <ButtonLink href={`/legacy/${parish.slug}`} target="_blank">Open the parish legacy page</ButtonLink>
+        <div className="flex flex-wrap gap-2">
+          <ButtonLink href={`/parish/${parish.id}/donor-care`} variant="primary">Donor care: write a letter</ButtonLink>
+          <ButtonLink href={`/legacy/${parish.slug}`} target="_blank">Open the parish legacy page</ButtonLink>
+        </div>
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat accent label="To do this week" value={String(data.this_week_count)}
               sub={data.overdue_count ? `${data.overdue_count} overdue` : "Nothing overdue"} />
-        <Stat label="Letters ready to mail" value={String(stats.letters_to_mail)}
+        <Stat label="Letters ready to send" value={String(stats.letters_to_mail)}
               sub={`${stats.letters_to_sign} waiting on the pastor`} />
         <Stat label="Legacy members" value={String(stats.legacy_members)} sub="told the parish their gift is in their plan" />
         <Stat label="Took bequest language" value={String(stats.took_language)} sub={`${stats.acted} have acted on it`} />

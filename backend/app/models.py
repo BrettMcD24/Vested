@@ -71,8 +71,13 @@ class InteractionKind(str, enum.Enum):
 
 class LetterStatus(str, enum.Enum):
     draft = "draft"  # Vested drafted it, waiting for the pastor
-    approved = "approved"  # pastor signed off, office prints and mails it
-    mailed = "mailed"
+    approved = "approved"  # pastor signed off, ready to send
+    sent = "sent"  # printed and mailed, or emailed
+
+
+class Delivery(str, enum.Enum):
+    mail = "mail"
+    email = "email"
 
 
 class SubscriptionStatus(str, enum.Enum):
@@ -194,23 +199,41 @@ class Task(Base):
     donor: Mapped[Donor] = relationship()
 
 
+class LetterBatch(Base):
+    """One letter written once and sent to many households (e.g. a Christmas note to every legacy member)."""
+
+    __tablename__ = "letter_batch"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parish_id: Mapped[int] = mapped_column(ForeignKey("parish.id"), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    template_key: Mapped[str] = mapped_column(String(40))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"), nullable=True)
+    created_on: Mapped[date] = mapped_column(Date)
+
+
 class Letter(Base):
-    """Vested drafts, the pastor approves, the office prints and mails."""
+    """Donor care: Vested drafts (automatically or by hand), the pastor approves, the office mails or emails it."""
 
     __tablename__ = "letter"
     id: Mapped[int] = mapped_column(primary_key=True)
     parish_id: Mapped[int] = mapped_column(ForeignKey("parish.id"), index=True)
     donor_id: Mapped[int] = mapped_column(ForeignKey("donor.id"))
-    task_id: Mapped[int | None] = mapped_column(ForeignKey("task.id"), nullable=True, unique=True)
-    kind: Mapped[str] = mapped_column(String(30))  # thank_you, birthday, anniversary
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("task.id"), nullable=True, unique=True)  # set for automatic letters
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey("letter_batch.id"), nullable=True)  # set for hand-written ones
+    kind: Mapped[str] = mapped_column(String(30))  # template key: thank_you, birthday, check_in, christmas, blank...
+    subject: Mapped[str] = mapped_column(String(200), default="")
     body: Mapped[str] = mapped_column(Text)
+    delivery: Mapped[Delivery] = mapped_column(Enum(Delivery), default=Delivery.mail)
     status: Mapped[LetterStatus] = mapped_column(Enum(LetterStatus), default=LetterStatus.draft)
     drafted_on: Mapped[date] = mapped_column(Date)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"), nullable=True)
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"), nullable=True)
     approved_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    sent_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     donor: Mapped[Donor] = relationship()
     task: Mapped["Task | None"] = relationship()
+    batch: Mapped[LetterBatch | None] = relationship()
 
 
 class LegacyResponse(Base):

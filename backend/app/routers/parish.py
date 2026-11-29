@@ -127,7 +127,9 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
         reverse=True,
     )
 
-    letter_counts = Counter(l.status.value for l in letters_by_task.values())
+    letter_counts = Counter(
+        l.status.value for l in db.scalars(select(Letter).where(Letter.parish_id == parish_id)).all()
+    )
 
     recent = db.scalars(
         select(Interaction).options(selectinload(Interaction.donor))
@@ -184,16 +186,23 @@ def list_donors(parish_id: int, user: User = Depends(current_user), db: Session 
         select(Donor).options(selectinload(Donor.intentions).selectinload(GiftIntention.fund))
         .where(Donor.parish_id == parish_id).order_by(Donor.household_name)
     ).all()
+    last_contact: dict[int, date] = {}
+    for x in db.scalars(select(Interaction).where(Interaction.parish_id == parish_id)).all():
+        if x.donor_id not in last_contact or x.date > last_contact[x.donor_id]:
+            last_contact[x.donor_id] = x.date
     out = []
     for d in donors:
         best = max(d.intentions, key=lambda i: STAGE_ORDER.index(i.stage.value), default=None)
         row = {
-            "id": d.id, "household": d.household_name, "phone": d.phone, "email": d.email,
+            "id": d.id, "household": d.household_name, "first_names": d.first_names, "phone": d.phone, "email": d.email,
             "preferred_contact": d.preferred_contact, "anonymous": d.anonymous,
             "stage": best.stage.value if best else None,
             "gift_type": best.type.value if best else None,
             "percent": float(best.percent) if best and best.percent else None,
             "fund": best.fund.name if best and best.fund else None,
+            "address": d.address,
+            "birthday": d.birthday and d.birthday.isoformat(),
+            "last_contact": last_contact[d.id].isoformat() if d.id in last_contact else None,
         }
         if show_amounts:
             row["est_amount"] = float(best.est_amount) if best and best.est_amount else None
@@ -227,7 +236,8 @@ def complete_task(task_id: int, body: CompleteBody | None = None, user: User = D
                        date=date.today(), user_id=user.id, note=note))
     letter = db.scalar(select(Letter).where(Letter.task_id == task.id))
     if letter and letter.status == LetterStatus.approved:
-        letter.status = LetterStatus.mailed
+        letter.status = LetterStatus.sent
+        letter.sent_on = date.today()
     db.commit()
     return {"ok": True}
 

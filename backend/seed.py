@@ -13,9 +13,10 @@ from datetime import date, timedelta
 from app.db import Base, SessionLocal, engine
 from app.models import (
     Campaign, Donor, Fund, GiftIntention, GiftStage, GiftType, Interaction, InteractionKind, Invoice, LifeEvent,
-    LifeEventKind, Letter, LetterStatus, Parish, PipelineStage, Role, Subscription, SubscriptionStatus, Task, User,
+    LifeEventKind, Letter, LetterBatch, LetterStatus, Parish, PipelineStage, Role, Subscription, SubscriptionStatus, Task, User,
 )
 from sqlalchemy import select
+from app.letters import TEMPLATES, default_delivery, merge
 from app.reminders import generate_tasks
 
 rng = random.Random(7)
@@ -275,6 +276,25 @@ def run():
         letter.approved_by = agnes_pastor.id
         letter.approved_on = TODAY
         approved += 1
+
+    # Hand-written donor care: a legacy society update that went out in the fall,
+    # and a Christmas greeting to every legacy member the pastor has approved and the office hasn't sent yet
+    vested_writer = admins[0]
+    members = [d for d in agnes if any(i.stage == GiftStage.told_parish for i in d.intentions)]
+    for key, title, made, status in (("legacy_society", "Fall legacy society update", days(-45), LetterStatus.sent),
+                                     ("christmas", "Christmas greeting to legacy members", days(-2), LetterStatus.approved)):
+        batch = LetterBatch(parish_id=p["agnes"].id, title=title, template_key=key, created_by=vested_writer.id, created_on=made)
+        db.add(batch)
+        db.flush()
+        t = TEMPLATES[key]
+        for d in members:
+            if status == LetterStatus.sent and d.intentions[0].documented_on and d.intentions[0].documented_on > made:
+                continue  # wasn't a member yet
+            db.add(Letter(parish_id=p["agnes"].id, donor_id=d.id, batch_id=batch.id, kind=key,
+                          subject=merge(t["subject"], d, p["agnes"]), body=merge(t["body"], d, p["agnes"]),
+                          delivery=default_delivery(d), status=status, drafted_on=made, created_by=vested_writer.id,
+                          approved_by=agnes_pastor.id, approved_on=made + timedelta(days=1),
+                          sent_on=made + timedelta(days=3) if status == LetterStatus.sent else None))
     db.commit()
     db.close()
     print(f"Seeded {len(specs)} parishes, {len(agnes) + len(brendan)} donors, {created} reminder tasks.")

@@ -33,11 +33,11 @@ export function PastorSummary({ data, onChange }: { data: ParishDashboard; onCha
 
       <div className="grid gap-6 md:grid-cols-3">
         <div className="md:col-span-2">
-          {drafts ? <LetterQueue letters={drafts} onChange={refresh} /> : <p>Loading...</p>}
+          {drafts ? <LetterQueue parishId={parish.id} letters={drafts} onChange={refresh} /> : <p>Loading...</p>}
         </div>
         <div className="space-y-4">
           <Stat accent label="Waiting for you" value={String(drafts?.length ?? stats.letters_to_sign)} sub="letters drafted by Vested" />
-          <Stat label="Approved, with the office" value={String(stats.letters_to_mail)} sub="to print and mail" />
+          <Stat label="Approved, with the office" value={String(stats.letters_to_mail)} sub="to mail or email" />
           <Stat label="Office follow-ups this week" value={String(data.this_week_count)}
                 sub={data.overdue_count ? `${data.overdue_count} overdue` : "On track"} />
         </div>

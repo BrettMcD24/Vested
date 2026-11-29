@@ -7,7 +7,7 @@ import { shortDate } from "@/lib/format";
 import type { Letter } from "@/lib/types";
 import { Badge, Button, inputClass } from "./ui";
 
-export function LetterQueue({ letters, onChange }: { letters: Letter[]; onChange: () => void }) {
+export function LetterQueue({ parishId, letters, onChange }: { parishId: number; letters: Letter[]; onChange: () => void }) {
   const [approvingAll, setApprovingAll] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const FIRST = 3;
@@ -18,7 +18,7 @@ export function LetterQueue({ letters, onChange }: { letters: Letter[]; onChange
   async function approveAll() {
     setApprovingAll(true);
     try {
-      for (const l of letters) await apiSend(`/api/letters/${l.id}/approve`, "POST");
+      await apiSend(`/api/parishes/${parishId}/letters/approve`, "POST", { ids: letters.map((l) => l.id) });
       onChange();
     } finally {
       setApprovingAll(false);
@@ -62,8 +62,9 @@ function LetterDraft({ letter: l, onChange }: { letter: Letter; onChange: () => 
   return (
     <article className="rounded-md border border-taupe bg-paper">
       <div className="flex flex-wrap items-center gap-2 border-b border-taupe-light px-4 py-2 text-sm">
-        <span className="font-medium text-ink">{l.kind_label}</span>
+        <span className="font-medium text-ink">{l.automatic ? l.kind_label : l.batch_title ?? l.kind_label}</span>
         <span className="text-muted">to {l.household}</span>
+        <Badge>{l.delivery === "email" ? "By email" : "By mail"}</Badge>
         {l.anonymous && <Badge>Anonymous</Badge>}
         {l.due_on && <span className="ml-auto text-muted">Mail by {shortDate(l.due_on)}</span>}
       </div>
@@ -75,7 +76,7 @@ function LetterDraft({ letter: l, onChange }: { letter: Letter; onChange: () => 
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-taupe-light px-4 py-2.5">
-        <span className="text-xs text-muted">Drafted by Vested</span>
+        <span className="text-xs text-muted">{l.automatic ? "Drafted by Vested for a date coming up" : "Written by Vested"}</span>
         <div className="ml-auto flex gap-2">
           {editing ? (
             <>

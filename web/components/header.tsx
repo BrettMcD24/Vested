@@ -12,17 +12,16 @@ export function Header() {
   const pathname = usePathname();
   if (pathname.startsWith("/legacy")) return null; // the public legacy page has its own header
 
-  const parishId = user?.parish_id;
+  // Vested can open any parish; then the parish links follow the parish in the URL
+  const fromPath = pathname.match(/^\/parish\/(\d+)/)?.[1];
+  const parishId = user?.role === "vested_admin" ? fromPath : user?.parish_id ?? undefined;
   const links: { href: string; label: string }[] = [];
   if (user?.role === "vested_admin") links.push({ href: "/admin", label: "Team console" });
-  if (parishId && user?.role === "pastor") {
-    links.push({ href: `/parish/${parishId}`, label: "Letters & summary" });
+  if (parishId) {
+    links.push({ href: `/parish/${parishId}`, label: user?.role === "pastor" ? "Letters to sign" : "This week" });
+    links.push({ href: `/parish/${parishId}/donor-care`, label: "Donor care" });
+    links.push({ href: `/parish/${parishId}/donors`, label: "Legacy list" });
   }
-  if (parishId && user?.role === "business_manager") {
-    links.push({ href: `/parish/${parishId}`, label: "This week" });
-    links.push({ href: `/parish/${parishId}/letters`, label: "Letters" });
-  }
-  if (parishId) links.push({ href: `/parish/${parishId}/donors`, label: "Legacy list" });
 
   return (
     <header className="no-print bg-burgundy">

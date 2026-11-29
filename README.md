@@ -57,6 +57,12 @@ A parish user who opens another parish's URL gets "Parish not found" (scoping wo
   so we can ask parishes later what they've received.
 - **Vested drafts, the pastor signs.** Thank-yous, birthday and anniversary cards are drafted automatically.
   The pastor reads, edits and approves; the office prints (one letter per page on parish letterhead) and marks them mailed.
+- **Donor care** (`/parish/{id}/donor-care`): the donor database (search and filter by stage, fund, contact
+  preference), then write one letter from a template (thank-you, check-in, legacy society update, Christmas,
+  will review, blank) and the app makes a personal copy for each household picked, using fill-ins like
+  `{first_names}` and `{parish}`. Drafts go to the pastor; a letter the pastor writes himself is approved at once.
+  The office then prints the mail letters and sends the email ones. **Email is simulated in the demo**: it records the
+  letter as sent and logs it on the household's timeline, but no real email goes out yet.
 - **Dates first for the office.** This week opens with birthdays and anniversaries.
 - **The legacy page** (slide 8): bequest language for the attorney, naming the parish as a backup beneficiary,
   choosing what the gift supports, and asking for an attorney. Requests land in the office's This week list.
@@ -69,8 +75,10 @@ A parish user who opens another parish's URL gets "Parish not found" (scoping wo
 ## API
 
 - Parish: `GET /api/parishes/{id}/dashboard`, `GET /api/parishes/{id}/donors`, `POST /api/tasks/{id}/complete`, `/snooze`
-- Letters: `GET /api/parishes/{id}/letters?status=draft|approved|mailed`, `PATCH /api/letters/{id}` (pastor edits),
-  `POST /api/letters/{id}/approve` (pastor), `POST /api/letters/{id}/mailed` (office)
+- Letters: `GET /api/letter-templates`, `GET /api/parishes/{id}/letters?status=draft|approved|sent`,
+  `POST /api/parishes/{id}/letters` (write to many households), `PATCH /api/letters/{id}` (pastor rewords; anyone sets mail/email),
+  `DELETE /api/letters/{id}` (discard a draft), `POST /api/letters/{id}/approve` and `/api/parishes/{id}/letters/approve` (pastor),
+  `POST /api/letters/{id}/send` and `/api/parishes/{id}/letters/send` (office)
 - Donors: `GET/PATCH /api/donors/{id}`, `PATCH /api/intentions/{id}` (amounts: Vested only), `POST /api/donors/{id}/interactions`,
   `POST /api/donors/{id}/life-events`, `GET /api/parishes/{id}/funds`
 - Public: `GET /api/public/parishes/{slug}/legacy`, `POST /api/public/parishes/{slug}/responses`
@@ -81,7 +89,8 @@ A parish user who opens another parish's URL gets "Parish not found" (scoping wo
 ## Not built yet
 
 Real login (JWT), paper-card entry form, add a new donor, pilot scorecard against the three bars (10% / 5% / 2%),
-fee tiers and founding-parish discount, guarantee clock, ParishSOFT CSV import, finance council report, email digest.
+fee tiers and founding-parish discount, guarantee clock, ParishSOFT CSV import, finance council report, email digest,
+real email delivery (connect a provider and flip `EMAIL_IS_SIMULATED` in `backend/app/routers/letters.py`).
 
 ## Files
 
@@ -92,11 +101,12 @@ backend/
   seed.py
 web/
   app/page.tsx (redirect by role)
-  app/parish/[id]/page.tsx (This week, or the pastor's view), letters/page.tsx, letters/print/page.tsx
+  app/parish/[id]/page.tsx (This week, or the pastor's view), donor-care/page.tsx, letters/print/page.tsx
   app/parish/[id]/donors/page.tsx, donors/[donorId]/page.tsx
   app/legacy/[slug]/page.tsx (public legacy page)
   app/admin/page.tsx (team console)
   components/ header, demo-banner, wordmark, ui (Card, Stat, Button, Badge), pastor-summary, letter-queue,
               member-chart, campaign-card, user-context
+  components/donor-care/ database, composer, send-queue, history
   lib/api.ts, types.ts, format.ts
 ```

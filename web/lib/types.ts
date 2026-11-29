@@ -19,7 +19,7 @@ export interface WeekTask {
   phone: string;
   anonymous: boolean;
   letter_id: number | null;
-  letter_status: "draft" | "approved" | "mailed" | null;
+  letter_status: "draft" | "approved" | "sent" | null;
 }
 
 export interface RosterRow {
@@ -67,22 +67,40 @@ export interface Letter {
   id: number;
   kind: string;
   kind_label: string;
-  status: "draft" | "approved" | "mailed";
+  status: "draft" | "approved" | "sent";
+  subject: string;
   body: string;
+  delivery: "mail" | "email";
   drafted_on: string;
   approved_on: string | null;
+  sent_on: string | null;
   due_on: string | null;
+  automatic: boolean;
+  batch_id: number | null;
+  batch_title: string | null;
   donor_id: number;
   household: string;
   address: string;
+  email: string;
   anonymous: boolean;
   parish_name: string;
   parish_town: string;
 }
 
+export interface LetterTemplate {
+  key: string;
+  label: string;
+  subject: string;
+  body: string;
+}
+
 export interface DonorRow {
   id: number;
   household: string;
+  first_names: string;
+  address: string;
+  birthday: string | null;
+  last_contact: string | null;
   phone: string;
   email: string;
   preferred_contact: string;
