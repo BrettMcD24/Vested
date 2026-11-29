@@ -1,3 +1,6 @@
+"""Parish-side screens. No dollar figures here: the parish view shows people and dates, not amounts.
+Estimated and received amounts live only in the Vested team console."""
+
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 
@@ -9,17 +12,21 @@ from sqlalchemy.orm import Session, selectinload
 from ..db import get_db
 from ..deps import current_user, parish_access
 from ..models import (
-    Campaign, Donor, GiftIntention, GiftStage, Interaction, InteractionKind, Parish, Task, TaskStatus, User,
+    Campaign, Donor, GiftIntention, GiftStage, Interaction, InteractionKind, Letter, LetterStatus, Parish, Role, Task,
+    TaskStatus, User,
 )
 
 router = APIRouter(prefix="/api", tags=["parish"])
 
-COMMITTED = {GiftStage.documented, GiftStage.confirmed}
 STAGE_ORDER = [s.value for s in GiftStage]
+MEMBER_STAGES = {GiftStage.told_parish, GiftStage.received}
+
+# Dates first: the office told us it would use this for birthdays, anniversaries and thank-yous
 RULE_LABELS = {
-    "thank_you": "Thank-yous",
     "birthday": "Birthdays",
     "anniversary": "Anniversaries",
+    "thank_you": "Thank-yous",
+    "legacy_page": "From the legacy page",
     "life_event": "Life events",
     "check_in": "Check-ins",
     "will_review": "Will reviews",
@@ -28,6 +35,7 @@ RULE_INTERACTION = {
     "thank_you": InteractionKind.letter,
     "birthday": InteractionKind.card,
     "anniversary": InteractionKind.card,
+    "legacy_page": InteractionKind.call,
     "life_event": InteractionKind.call,
     "check_in": InteractionKind.call,
     "will_review": InteractionKind.letter,
@@ -38,8 +46,8 @@ def _effective_due(t: Task) -> date:
     return t.snoozed_until or t.due_on
 
 
-def _donor_label(d: Donor) -> str:
-    return d.household_name
+def _at_least(stage: GiftStage, floor: GiftStage) -> bool:
+    return STAGE_ORDER.index(stage.value) >= STAGE_ORDER.index(floor.value)
 
 
 @router.get("/parishes/{parish_id}/dashboard")
@@ -50,6 +58,10 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
         raise HTTPException(404, "Parish not found")
     today = date.today()
     week_end = today + timedelta(days=7)
+
+    letters_by_task = {
+        l.task_id: l for l in db.scalars(select(Letter).where(Letter.parish_id == parish_id)).all() if l.task_id
+    }
 
     # This week: open tasks due by the end of the week (overdue included), snoozed ones once their snooze ends
     tasks = db.scalars(
@@ -62,36 +74,40 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
     groups: dict[str, list] = defaultdict(list)
     for t in due:
         d = t.donor
+        letter = letters_by_task.get(t.id)
         groups[t.rule].append({
             "id": t.id,
             "donor_id": d.id,
-            "household": _donor_label(d),
+            "household": d.household_name,
             "reason": t.reason,
             "due_on": _effective_due(t).isoformat(),
             "overdue": _effective_due(t) < today,
             "preferred_contact": d.preferred_contact,
             "phone": d.phone,
             "anonymous": d.anonymous,
+            "letter_id": letter.id if letter else None,
+            "letter_status": letter.status.value if letter else None,
         })
     this_week = [
         {"rule": rule, "label": RULE_LABELS.get(rule, rule), "tasks": groups[rule]}
         for rule in RULE_LABELS if groups.get(rule)
     ]
 
-    # Legacy numbers
     intentions = db.scalars(
         select(GiftIntention).options(selectinload(GiftIntention.fund)).where(GiftIntention.parish_id == parish_id)
     ).all()
     stage_counts = Counter(i.stage.value for i in intentions)
-    committed = [i for i in intentions if i.stage in COMMITTED]
-    estimated = sum(float(i.est_amount or 0) for i in committed)
-    unestimated = sum(1 for i in committed if not i.est_amount)
-    by_fund: dict[str, dict] = {}
-    for i in committed:
-        name = i.fund.name if i.fund else "Not designated"
-        row = by_fund.setdefault(name, {"fund": name, "gifts": 0, "estimated": 0.0})
-        row["gifts"] += 1
-        row["estimated"] += float(i.est_amount or 0)
+    members = [i for i in intentions if i.stage in MEMBER_STAGES]
+    by_fund = Counter(i.fund.name if i.fund else "Not chosen yet" for i in members)
+
+    # Legacy members over time: a count, never dollars
+    member_timeline = []
+    for n, i in enumerate(sorted((i for i in members if i.documented_on), key=lambda i: i.documented_on), start=1):
+        point = {"date": i.documented_on.isoformat(), "members": n}
+        if member_timeline and member_timeline[-1]["date"] == point["date"]:
+            member_timeline[-1] = point
+        else:
+            member_timeline.append(point)
 
     donors = db.scalars(select(Donor).where(Donor.parish_id == parish_id)).all()
     donor_by_id = {d.id: d for d in donors}
@@ -105,11 +121,13 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
                 "stage": i.stage.value,
                 "documented_on": i.documented_on and i.documented_on.isoformat(),
             }
-            for i in committed if i.donor_id in donor_by_id
+            for i in members if i.donor_id in donor_by_id
         ),
         key=lambda r: r["documented_on"] or "",
         reverse=True,
     )
+
+    letter_counts = Counter(l.status.value for l in letters_by_task.values())
 
     recent = db.scalars(
         select(Interaction).options(selectinload(Interaction.donor))
@@ -122,8 +140,8 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
 
     return {
         "parish": {
-            "id": parish.id, "name": parish.name, "town": parish.town, "diocese": parish.diocese,
-            "households": parish.households, "pastor_name": parish.pastor_name,
+            "id": parish.id, "name": parish.name, "slug": parish.slug, "town": parish.town,
+            "diocese": parish.diocese, "households": parish.households, "pastor_name": parish.pastor_name,
         },
         "today": today.isoformat(),
         "this_week": this_week,
@@ -131,26 +149,29 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
         "overdue_count": sum(1 for t in due if _effective_due(t) < today),
         "stats": {
             "legacy_households": len(donors),
-            "legacy_members": len({i.donor_id for i in committed}),
-            "documented_gifts": len(committed),
-            "estimated_future_gifts": estimated,
-            "unestimated_gifts": unestimated,
+            "legacy_members": len({i.donor_id for i in members}),
+            "took_language": sum(1 for i in intentions if _at_least(i.stage, GiftStage.took_language)),
+            "acted": sum(1 for i in intentions if _at_least(i.stage, GiftStage.acted)),
             "received_gifts": stage_counts.get(GiftStage.received.value, 0),
+            "letters_to_sign": letter_counts.get(LetterStatus.draft.value, 0),
+            "letters_to_mail": letter_counts.get(LetterStatus.approved.value, 0),
         },
         "stages": [{"stage": s, "count": stage_counts.get(s, 0)} for s in STAGE_ORDER],
-        "funds": sorted(by_fund.values(), key=lambda r: -r["gifts"]),
+        "funds": [{"fund": f, "gifts": n} for f, n in by_fund.most_common()],
         "legacy_roster": roster,
+        "member_timeline": member_timeline,
         "recent_activity": [
             {"date": r.date.isoformat(), "household": r.donor.household_name, "kind": r.kind.value, "note": r.note}
             for r in recent
         ],
         "campaign": campaign and {
-            "first_weekend": campaign.first_weekend.isoformat(),
-            "second_weekend": campaign.second_weekend and campaign.second_weekend.isoformat(),
+            "legacy_sunday": campaign.first_weekend.isoformat(),
+            "will_crafting_sunday": campaign.second_weekend and campaign.second_weekend.isoformat(),
             "households_reached": campaign.households_reached,
-            "cards": campaign.cards,
-            "meetings": campaign.meetings,
-            "documented_gifts": campaign.documented_gifts,
+            "stopped_at_table": len(intentions),
+            "took_language": sum(1 for i in intentions if _at_least(i.stage, GiftStage.took_language)),
+            "acted": sum(1 for i in intentions if _at_least(i.stage, GiftStage.acted)),
+            "told_parish": len(members),
         },
     }
 
@@ -158,6 +179,7 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
 @router.get("/parishes/{parish_id}/donors")
 def list_donors(parish_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     parish_access(parish_id, user, db)
+    show_amounts = user.role == Role.vested_admin
     donors = db.scalars(
         select(Donor).options(selectinload(Donor.intentions).selectinload(GiftIntention.fund))
         .where(Donor.parish_id == parish_id).order_by(Donor.household_name)
@@ -165,15 +187,18 @@ def list_donors(parish_id: int, user: User = Depends(current_user), db: Session 
     out = []
     for d in donors:
         best = max(d.intentions, key=lambda i: STAGE_ORDER.index(i.stage.value), default=None)
-        out.append({
+        row = {
             "id": d.id, "household": d.household_name, "phone": d.phone, "email": d.email,
             "preferred_contact": d.preferred_contact, "anonymous": d.anonymous,
             "stage": best.stage.value if best else None,
             "gift_type": best.type.value if best else None,
-            "est_amount": float(best.est_amount) if best and best.est_amount else None,
             "percent": float(best.percent) if best and best.percent else None,
             "fund": best.fund.name if best and best.fund else None,
-        })
+        }
+        if show_amounts:
+            row["est_amount"] = float(best.est_amount) if best and best.est_amount else None
+            row["received_amount"] = float(best.received_amount) if best and best.received_amount else None
+        out.append(row)
     return out
 
 
@@ -200,6 +225,9 @@ def complete_task(task_id: int, body: CompleteBody | None = None, user: User = D
     db.add(Interaction(parish_id=task.parish_id, donor_id=task.donor_id,
                        kind=RULE_INTERACTION.get(task.rule, InteractionKind.note),
                        date=date.today(), user_id=user.id, note=note))
+    letter = db.scalar(select(Letter).where(Letter.task_id == task.id))
+    if letter and letter.status == LetterStatus.approved:
+        letter.status = LetterStatus.mailed
     db.commit()
     return {"ok": True}
 

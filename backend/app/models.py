@@ -29,11 +29,12 @@ class PipelineStage(str, enum.Enum):
 
 
 class GiftStage(str, enum.Enum):
-    interested = "interested"
-    card_returned = "card_returned"
-    met = "met"
-    documented = "documented"
-    confirmed = "confirmed"
+    """Matches the pitch: stop at a table, take the language home, act, tell the parish."""
+
+    stopped_at_table = "stopped_at_table"
+    took_language = "took_language"
+    acted = "acted"  # contacted an attorney, updated a beneficiary form, or signed a will on site
+    told_parish = "told_parish"  # a legacy member: the parish knows the gift is in their plan
     received = "received"
 
 
@@ -68,6 +69,12 @@ class InteractionKind(str, enum.Enum):
     note = "note"
 
 
+class LetterStatus(str, enum.Enum):
+    draft = "draft"  # Vested drafted it, waiting for the pastor
+    approved = "approved"  # pastor signed off, office prints and mails it
+    mailed = "mailed"
+
+
 class SubscriptionStatus(str, enum.Enum):
     active = "active"
     paused = "paused"
@@ -78,7 +85,12 @@ class Parish(Base):
     __tablename__ = "parish"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
     town: Mapped[str] = mapped_column(String(80))
+    address: Mapped[str] = mapped_column(String(200), default="*Parish address*")
+    # Who legally receives the gift. In Boston: the Archbishop as a corporation sole, for the parish's benefit.
+    legal_beneficiary: Mapped[str] = mapped_column(String(200), default="Roman Catholic Archbishop of Boston, a Corporation Sole")
+    tax_id: Mapped[str] = mapped_column(String(20), default="04-2106175")
     diocese: Mapped[str] = mapped_column(String(80), default="Archdiocese of Boston")
     households: Mapped[int] = mapped_column(Integer, default=0)
     size_rank: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -144,8 +156,12 @@ class GiftIntention(Base):
     est_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
     fund_id: Mapped[int | None] = mapped_column(ForeignKey("fund.id"), nullable=True)
-    stage: Mapped[GiftStage] = mapped_column(Enum(GiftStage), default=GiftStage.interested)
-    documented_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    stage: Mapped[GiftStage] = mapped_column(Enum(GiftStage), default=GiftStage.stopped_at_table)
+    documented_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # date they told the parish
+    # Vested-only: what actually arrived, collected from the parish later
+    received_amount: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    received_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source: Mapped[str] = mapped_column(String(30), default="response_card")  # response_card, legacy_page, office
 
     donor: Mapped[Donor] = relationship(back_populates="intentions")
     fund: Mapped[Fund | None] = relationship()
@@ -176,6 +192,43 @@ class Task(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     donor: Mapped[Donor] = relationship()
+
+
+class Letter(Base):
+    """Vested drafts, the pastor approves, the office prints and mails."""
+
+    __tablename__ = "letter"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parish_id: Mapped[int] = mapped_column(ForeignKey("parish.id"), index=True)
+    donor_id: Mapped[int] = mapped_column(ForeignKey("donor.id"))
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("task.id"), nullable=True, unique=True)
+    kind: Mapped[str] = mapped_column(String(30))  # thank_you, birthday, anniversary
+    body: Mapped[str] = mapped_column(Text)
+    status: Mapped[LetterStatus] = mapped_column(Enum(LetterStatus), default=LetterStatus.draft)
+    drafted_on: Mapped[date] = mapped_column(Date)
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("user.id"), nullable=True)
+    approved_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    donor: Mapped[Donor] = relationship()
+    task: Mapped["Task | None"] = relationship()
+
+
+class LegacyResponse(Base):
+    """What a parishioner sent from the parish's public legacy page."""
+
+    __tablename__ = "legacy_response"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parish_id: Mapped[int] = mapped_column(ForeignKey("parish.id"), index=True)
+    donor_id: Mapped[int | None] = mapped_column(ForeignKey("donor.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String(160))
+    email: Mapped[str] = mapped_column(String(160), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    wants_attorney: Mapped[bool] = mapped_column(default=False)
+    backup_beneficiary: Mapped[bool] = mapped_column(default=False)
+    already_included: Mapped[bool] = mapped_column(default=False)  # "I've put the parish in my plan"
+    fund_id: Mapped[int | None] = mapped_column(ForeignKey("fund.id"), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 class Interaction(Base):

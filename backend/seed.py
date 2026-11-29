@@ -1,8 +1,9 @@
-"""Rebuilds the demo database with fictional data.
+"""Rebuilds the demo database with fictional data (illustrative only).
 
     python seed.py
 
-St. Agnes (Arlington, MA) is the main demo parish; every donor, number and other parish is made up.
+St. Agnes (Arlington, MA) is the main demo parish, shown as it might look after the pilot.
+Every donor, number and other parish is made up; fictional parish staff are labeled "Demo".
 Dates are relative to today so the demo always looks current.
 """
 
@@ -12,8 +13,9 @@ from datetime import date, timedelta
 from app.db import Base, SessionLocal, engine
 from app.models import (
     Campaign, Donor, Fund, GiftIntention, GiftStage, GiftType, Interaction, InteractionKind, Invoice, LifeEvent,
-    LifeEventKind, Parish, PipelineStage, Role, Subscription, SubscriptionStatus, User,
+    LifeEventKind, Letter, LetterStatus, Parish, PipelineStage, Role, Subscription, SubscriptionStatus, Task, User,
 )
+from sqlalchemy import select
 from app.reminders import generate_tasks
 
 rng = random.Random(7)
@@ -79,12 +81,12 @@ def build_donors(db, parish: Parish, funds: list[Fund], count: int, campaign_day
 
         stage = stage_plan[i % len(stage_plan)]
         documented_on = None
-        if stage in (GiftStage.documented, GiftStage.confirmed, GiftStage.received):
+        if stage in (GiftStage.told_parish, GiftStage.received):
             documented_on = campaign_day + timedelta(days=rng.randint(10, max(11, (TODAY - campaign_day).days - 20)))
         gtype = rng.choices(
             [GiftType.specific_amount, GiftType.percentage, GiftType.residual, GiftType.contingent, GiftType.beneficiary],
             weights=[5, 3, 1, 2, 2],
-        )[0] if stage not in (GiftStage.interested, GiftStage.card_returned) else GiftType.undecided
+        )[0] if stage not in (GiftStage.stopped_at_table, GiftStage.took_language) else GiftType.undecided
         est = None
         pct = None
         if gtype == GiftType.specific_amount:
@@ -95,17 +97,22 @@ def build_donors(db, parish: Parish, funds: list[Fund], count: int, campaign_day
             pct = rng.choice([5, 10, 10, 15, 25])
         db.add(GiftIntention(
             parish_id=parish.id, donor_id=d.id, type=gtype, est_amount=est, percent=pct,
-            fund_id=rng.choice(funds).id if stage not in (GiftStage.interested,) and rng.random() < 0.8 else None,
+            fund_id=rng.choice(funds).id if stage != GiftStage.stopped_at_table and rng.random() < 0.8 else None,
             stage=stage, documented_on=documented_on,
+            received_amount=est or 30000 if stage == GiftStage.received else None,
+            received_on=TODAY - timedelta(days=40) if stage == GiftStage.received else None,
         ))
 
         # Some history on each donor's timeline
         db.add(Interaction(parish_id=parish.id, donor_id=d.id, kind=InteractionKind.card, date=campaign_day,
-                           note="Response card returned at Legacy Sunday"))
-        if stage not in (GiftStage.interested, GiftStage.card_returned):
+                           note="Stopped at the table after Mass on Legacy Sunday"))
+        if stage != GiftStage.stopped_at_table:
+            db.add(Interaction(parish_id=parish.id, donor_id=d.id, kind=InteractionKind.note, date=campaign_day,
+                               note="Took the bequest language home"))
+        if stage not in (GiftStage.stopped_at_table, GiftStage.took_language):
             db.add(Interaction(parish_id=parish.id, donor_id=d.id, kind=InteractionKind.visit,
-                               date=campaign_day + timedelta(days=rng.randint(3, 9)), user_id=rng.choice(users).id,
-                               note="Met after Mass with volunteer and partner attorney"))
+                               date=campaign_day + timedelta(days=7), user_id=rng.choice(users).id,
+                               note="Met a partner attorney at Will-Crafting Sunday"))
         if documented_on and documented_on < TODAY - timedelta(days=14):
             db.add(Interaction(parish_id=parish.id, donor_id=d.id, kind=InteractionKind.letter,
                                date=documented_on + timedelta(days=5), user_id=rng.choice(users).id,
@@ -123,32 +130,32 @@ def run():
     p = {}
     specs = [
         # key, name, town, diocese, households, rank, pastor, stage, next step, next date (days), signed (days)
-        ("agnes", "St. Agnes", "Arlington", "Archdiocese of Boston", 2500, 9, "Fr. Daniel Burke", PipelineStage.subscribing,
-         "Share 6-month results with Fr. Burke", 10, -200),
-        ("brendan", "St. Brendan", "Millbridge", "Archdiocese of Boston", 3100, 12, "Fr. Thomas Reilly",
+        ("agnes", "St. Agnes", "Arlington", "Archdiocese of Boston", 2500, 9, "Demo Pastor", PipelineStage.subscribing,
+         "Share 6-month results with the pastor", 10, -200),
+        ("brendan", "St. Brendan", "Millbridge", "Archdiocese of Boston", 3100, 12, "Demo Pastor",
          PipelineStage.subscribing, "Annual review with finance council", 40, -400),
-        ("holyfamily", "Holy Family", "Westbrook", "Archdiocese of Boston", 2200, 14, "Fr. Anthony Russo",
+        ("holyfamily", "Holy Family", "Westbrook", "Archdiocese of Boston", 2200, 14, "Demo Pastor",
          PipelineStage.campaign_scheduled, "Volunteer training night", 9, -45),
-        ("grace", "Our Lady of Grace", "Eastham Falls", "Archdiocese of Boston", 1900, 18, "Fr. Michael Keane",
+        ("grace", "Our Lady of Grace", "Eastham Falls", "Archdiocese of Boston", 1900, 18, "Demo Pastor",
          PipelineStage.signed, "Pick Legacy Sunday weekends", 6, -12),
-        ("ignatius", "St. Ignatius", "Fairhaven Hills", "Archdiocese of Boston", 2700, 11, "Fr. David Okafor",
+        ("ignatius", "St. Ignatius", "Fairhaven Hills", "Archdiocese of Boston", 2700, 11, "Demo Pastor",
          PipelineStage.letter_of_intent, "Finance council vote", 15, None),
-        ("sacredheart", "Sacred Heart", "North Cove", "Archdiocese of Boston", 1700, 21, "Fr. Paul Mahoney",
+        ("sacredheart", "Sacred Heart", "North Cove", "Archdiocese of Boston", 1700, 21, "Demo Pastor",
          PipelineStage.meeting_held, "Send ROI one-pager", 3, None),
-        ("kateri", "St. Kateri", "Brookdale", "Archdiocese of Boston", 1500, 25, "Fr. James Healy",
-         PipelineStage.contacted, "Follow up on intro from Fr. Burke", 2, None),
-        ("immaculate", "Immaculate Conception", "Pine Ridge", "Archdiocese of Boston", 2400, 15, "Fr. John Walsh",
+        ("kateri", "St. Kateri", "Brookdale", "Archdiocese of Boston", 1500, 25, "Demo Pastor",
+         PipelineStage.contacted, "Follow up on intro from St. Agnes pastor", 2, None),
+        ("immaculate", "Immaculate Conception", "Pine Ridge", "Archdiocese of Boston", 2400, 15, "Demo Pastor",
          PipelineStage.prospect, "Ask Knights council for intro", 20, None),
-        ("monica", "St. Monica", "Glen Harbor", "Archdiocese of Boston", 1300, 30, "Fr. Luis Pereira",
+        ("monica", "St. Monica", "Glen Harbor", "Archdiocese of Boston", 1300, 30, "Demo Pastor",
          PipelineStage.prospect, "", None, None),
-        ("patrick", "St. Patrick", "Ashford Center", "Archdiocese of Boston", 2000, 19, "Fr. Kevin Doyle",
+        ("patrick", "St. Patrick", "Ashford Center", "Archdiocese of Boston", 2000, 19, "Demo Pastor",
          PipelineStage.lost, "", None, None),
-        ("holycross", "Holy Cross", "Lakemont", "Diocese of Worcester", 2600, None, "Fr. Mark Bianchi",
+        ("holycross", "Holy Cross", "Lakemont", "Diocese of Worcester", 2600, None, "Demo Pastor",
          PipelineStage.contacted, "Year-3 expansion: hold until Boston results", 60, None),
     ]
     for key, name, town, dio, hh, rank, pastor, stage, nxt, nxt_d, signed in specs:
         parish = Parish(
-            name=name, town=town, diocese=dio, households=hh, size_rank=rank, pastor_name=pastor,
+            name=name, slug=key if key != "agnes" else "st-agnes", town=town, diocese=dio, households=hh, size_rank=rank, pastor_name=pastor,
             pipeline_stage=stage, next_step=nxt, next_step_date=days(nxt_d) if nxt_d is not None else None,
             last_contact=days(-rng.randint(2, 30)), signed_on=days(signed) if signed is not None else None,
             lost_reason="Finance council: no budget this year; revisit next fall" if stage == PipelineStage.lost else "",
@@ -163,10 +170,10 @@ def run():
         ("Enrico Faria", "enrico@vested.demo"), ("Quinn Hubbard", "quinn@vested.demo"),
         ("Jack Millar", "jack@vested.demo"),
     ]]
-    agnes_bm = User(name="Anne Collins", email="office@stagnes.demo", role=Role.business_manager, parish_id=p["agnes"].id)
-    agnes_pastor = User(name="Fr. Daniel Burke", email="pastor@stagnes.demo", role=Role.pastor, parish_id=p["agnes"].id)
-    brendan_bm = User(name="Mark Doherty", email="office@stbrendan.demo", role=Role.business_manager, parish_id=p["brendan"].id)
-    brendan_pastor = User(name="Fr. Thomas Reilly", email="pastor@stbrendan.demo", role=Role.pastor, parish_id=p["brendan"].id)
+    agnes_bm = User(name="Demo Parish Business Manager", email="office@stagnes.demo", role=Role.business_manager, parish_id=p["agnes"].id)
+    agnes_pastor = User(name="Demo Pastor", email="pastor@stagnes.demo", role=Role.pastor, parish_id=p["agnes"].id)
+    brendan_bm = User(name="Demo Parish Business Manager", email="office@stbrendan.demo", role=Role.business_manager, parish_id=p["brendan"].id)
+    brendan_pastor = User(name="Demo Pastor", email="pastor@stbrendan.demo", role=Role.pastor, parish_id=p["brendan"].id)
     db.add_all(admins + [agnes_bm, agnes_pastor, brendan_bm, brendan_pastor])
     db.flush()
 
@@ -203,11 +210,12 @@ def run():
 
     # ---- Donors ----
     S = GiftStage
-    agnes_plan = [S.documented, S.interested, S.card_returned, S.documented, S.met, S.confirmed, S.card_returned,
-                  S.documented, S.met, S.interested, S.documented, S.confirmed, S.card_returned, S.met, S.documented]
+    agnes_plan = [S.told_parish, S.stopped_at_table, S.took_language, S.told_parish, S.acted, S.told_parish,
+                  S.took_language, S.told_parish, S.acted, S.stopped_at_table, S.told_parish, S.told_parish,
+                  S.took_language, S.acted, S.told_parish]
     agnes = build_donors(db, p["agnes"], agnes_funds, 45, agnes_day, agnes_plan, 0, [agnes_bm, agnes_pastor])
     brendan = build_donors(db, p["brendan"], brendan_funds, 18, brendan_day,
-                           [S.documented, S.confirmed, S.met, S.card_returned, S.documented, S.received], 20,
+                           [S.told_parish, S.told_parish, S.acted, S.took_language, S.told_parish, S.received], 20,
                            [brendan_bm, brendan_pastor])
 
     # Make sure the demo week has something in every group at St. Agnes
@@ -216,7 +224,7 @@ def run():
     married = [d for d in agnes if d.anniversary][:2]
     for d, n in zip(married, (4, 11)):
         d.anniversary = date(d.anniversary.year, days(n).month, days(n).day)
-    fresh = [i for d in agnes for i in d.intentions if i.stage == S.documented][:3]
+    fresh = [i for d in agnes for i in d.intentions if i.stage == S.told_parish][:3]
     for i, n in zip(fresh, (-9, -6, -3)):
         i.documented_on = days(n)
         # Just documented, so no thank-you has gone out yet
@@ -235,8 +243,8 @@ def run():
     for camp, group in ((agnes_camp, agnes), (brendan_camp, brendan)):
         stages = [i.stage for d in group for i in d.intentions]
         camp.cards = len(group)
-        camp.meetings = sum(1 for s in stages if s not in (S.interested, S.card_returned))
-        camp.documented_gifts = sum(1 for s in stages if s in (S.documented, S.confirmed, S.received))
+        camp.meetings = sum(1 for s in stages if s not in (S.stopped_at_table, S.took_language))
+        camp.documented_gifts = sum(1 for s in stages if s in (S.told_parish, S.received))
 
     agnes[3].notes = "Prefers handwritten notes. Daughter helps with email."
     agnes[0].notes = "Wants the gift to support the organ; asked to stay anonymous at the legacy society dinner."
@@ -258,6 +266,16 @@ def run():
 
     db.commit()
     created = generate_tasks(db)
+
+    # Letters: Vested has drafted them all; the pastor already approved the two earliest birthday cards
+    approved = 0
+    for letter in db.scalars(select(Letter).join(Task, Letter.task_id == Task.id)
+                             .where(Letter.parish_id == p["agnes"].id, Letter.kind == "birthday").order_by(Task.due_on)).all()[:2]:
+        letter.status = LetterStatus.approved
+        letter.approved_by = agnes_pastor.id
+        letter.approved_on = TODAY
+        approved += 1
+    db.commit()
     db.close()
     print(f"Seeded {len(specs)} parishes, {len(agnes) + len(brendan)} donors, {created} reminder tasks.")
 

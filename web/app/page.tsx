@@ -14,8 +14,11 @@ export default function Home() {
     router.replace(user.role === "vested_admin" ? "/admin" : `/parish/${user.parish_id}`);
   }, [user, router]);
 
-  if (!loading && !user) {
-    return <p>Can&apos;t reach the API. Is the backend running on port 8000?</p>;
-  }
-  return <p>Loading...</p>;
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-16 text-center">
+      {!loading && !user
+        ? <p>Waiting for the backend on port 8000. This page will load on its own once it&apos;s running.</p>
+        : <p>Loading...</p>}
+    </main>
+  );
 }
