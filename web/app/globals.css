@@ -1,0 +1,6 @@
+@import "tailwindcss";
+
+/* Basic styling on purpose: the visual overhaul comes later. */
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

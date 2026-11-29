@@ -1,0 +1,213 @@
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from ..db import get_db
+from ..deps import current_user, parish_access
+from ..models import (
+    Campaign, Donor, GiftIntention, GiftStage, Interaction, InteractionKind, Parish, Task, TaskStatus, User,
+)
+
+router = APIRouter(prefix="/api", tags=["parish"])
+
+COMMITTED = {GiftStage.documented, GiftStage.confirmed}
+STAGE_ORDER = [s.value for s in GiftStage]
+RULE_LABELS = {
+    "thank_you": "Thank-yous",
+    "birthday": "Birthdays",
+    "anniversary": "Anniversaries",
+    "life_event": "Life events",
+    "check_in": "Check-ins",
+    "will_review": "Will reviews",
+}
+RULE_INTERACTION = {
+    "thank_you": InteractionKind.letter,
+    "birthday": InteractionKind.card,
+    "anniversary": InteractionKind.card,
+    "life_event": InteractionKind.call,
+    "check_in": InteractionKind.call,
+    "will_review": InteractionKind.letter,
+}
+
+
+def _effective_due(t: Task) -> date:
+    return t.snoozed_until or t.due_on
+
+
+def _donor_label(d: Donor) -> str:
+    return d.household_name
+
+
+@router.get("/parishes/{parish_id}/dashboard")
+def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    parish_access(parish_id, user, db)
+    parish = db.get(Parish, parish_id)
+    if not parish:
+        raise HTTPException(404, "Parish not found")
+    today = date.today()
+    week_end = today + timedelta(days=7)
+
+    # This week: open tasks due by the end of the week (overdue included), snoozed ones once their snooze ends
+    tasks = db.scalars(
+        select(Task)
+        .options(selectinload(Task.donor))
+        .where(Task.parish_id == parish_id, Task.status.in_([TaskStatus.open, TaskStatus.snoozed]))
+    ).all()
+    due = [t for t in tasks if _effective_due(t) < week_end]  # today through the next 6 days
+    due.sort(key=lambda t: (_effective_due(t), t.rule))
+    groups: dict[str, list] = defaultdict(list)
+    for t in due:
+        d = t.donor
+        groups[t.rule].append({
+            "id": t.id,
+            "donor_id": d.id,
+            "household": _donor_label(d),
+            "reason": t.reason,
+            "due_on": _effective_due(t).isoformat(),
+            "overdue": _effective_due(t) < today,
+            "preferred_contact": d.preferred_contact,
+            "phone": d.phone,
+            "anonymous": d.anonymous,
+        })
+    this_week = [
+        {"rule": rule, "label": RULE_LABELS.get(rule, rule), "tasks": groups[rule]}
+        for rule in RULE_LABELS if groups.get(rule)
+    ]
+
+    # Legacy numbers
+    intentions = db.scalars(
+        select(GiftIntention).options(selectinload(GiftIntention.fund)).where(GiftIntention.parish_id == parish_id)
+    ).all()
+    stage_counts = Counter(i.stage.value for i in intentions)
+    committed = [i for i in intentions if i.stage in COMMITTED]
+    estimated = sum(float(i.est_amount or 0) for i in committed)
+    unestimated = sum(1 for i in committed if not i.est_amount)
+    by_fund: dict[str, dict] = {}
+    for i in committed:
+        name = i.fund.name if i.fund else "Not designated"
+        row = by_fund.setdefault(name, {"fund": name, "gifts": 0, "estimated": 0.0})
+        row["gifts"] += 1
+        row["estimated"] += float(i.est_amount or 0)
+
+    donors = db.scalars(select(Donor).where(Donor.parish_id == parish_id)).all()
+    donor_by_id = {d.id: d for d in donors}
+    roster = sorted(
+        (
+            {
+                "donor_id": i.donor_id,
+                "household": donor_by_id[i.donor_id].household_name,
+                "anonymous": donor_by_id[i.donor_id].anonymous,
+                "fund": i.fund.name if i.fund else None,
+                "stage": i.stage.value,
+                "documented_on": i.documented_on and i.documented_on.isoformat(),
+            }
+            for i in committed if i.donor_id in donor_by_id
+        ),
+        key=lambda r: r["documented_on"] or "",
+        reverse=True,
+    )
+
+    recent = db.scalars(
+        select(Interaction).options(selectinload(Interaction.donor))
+        .where(Interaction.parish_id == parish_id).order_by(Interaction.date.desc(), Interaction.id.desc()).limit(8)
+    ).all()
+
+    campaign = db.scalars(
+        select(Campaign).where(Campaign.parish_id == parish_id).order_by(Campaign.first_weekend.desc())
+    ).first()
+
+    return {
+        "parish": {
+            "id": parish.id, "name": parish.name, "town": parish.town, "diocese": parish.diocese,
+            "households": parish.households, "pastor_name": parish.pastor_name,
+        },
+        "today": today.isoformat(),
+        "this_week": this_week,
+        "this_week_count": len(due),
+        "overdue_count": sum(1 for t in due if _effective_due(t) < today),
+        "stats": {
+            "legacy_households": len(donors),
+            "legacy_members": len({i.donor_id for i in committed}),
+            "documented_gifts": len(committed),
+            "estimated_future_gifts": estimated,
+            "unestimated_gifts": unestimated,
+            "received_gifts": stage_counts.get(GiftStage.received.value, 0),
+        },
+        "stages": [{"stage": s, "count": stage_counts.get(s, 0)} for s in STAGE_ORDER],
+        "funds": sorted(by_fund.values(), key=lambda r: -r["gifts"]),
+        "legacy_roster": roster,
+        "recent_activity": [
+            {"date": r.date.isoformat(), "household": r.donor.household_name, "kind": r.kind.value, "note": r.note}
+            for r in recent
+        ],
+        "campaign": campaign and {
+            "first_weekend": campaign.first_weekend.isoformat(),
+            "second_weekend": campaign.second_weekend and campaign.second_weekend.isoformat(),
+            "households_reached": campaign.households_reached,
+            "cards": campaign.cards,
+            "meetings": campaign.meetings,
+            "documented_gifts": campaign.documented_gifts,
+        },
+    }
+
+
+@router.get("/parishes/{parish_id}/donors")
+def list_donors(parish_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    parish_access(parish_id, user, db)
+    donors = db.scalars(
+        select(Donor).options(selectinload(Donor.intentions).selectinload(GiftIntention.fund))
+        .where(Donor.parish_id == parish_id).order_by(Donor.household_name)
+    ).all()
+    out = []
+    for d in donors:
+        best = max(d.intentions, key=lambda i: STAGE_ORDER.index(i.stage.value), default=None)
+        out.append({
+            "id": d.id, "household": d.household_name, "phone": d.phone, "email": d.email,
+            "preferred_contact": d.preferred_contact, "anonymous": d.anonymous,
+            "stage": best.stage.value if best else None,
+            "gift_type": best.type.value if best else None,
+            "est_amount": float(best.est_amount) if best and best.est_amount else None,
+            "percent": float(best.percent) if best and best.percent else None,
+            "fund": best.fund.name if best and best.fund else None,
+        })
+    return out
+
+
+class CompleteBody(BaseModel):
+    note: str = ""
+
+
+def _task_for(task_id: int, user: User, db: Session) -> Task:
+    task = db.get(Task, task_id)
+    if not task:
+        raise HTTPException(404, "Task not found")
+    parish_access(task.parish_id, user, db)
+    return task
+
+
+@router.post("/tasks/{task_id}/complete")
+def complete_task(task_id: int, body: CompleteBody | None = None, user: User = Depends(current_user),
+                  db: Session = Depends(get_db)):
+    task = _task_for(task_id, user, db)
+    task.status = TaskStatus.done
+    task.completed_by = user.id
+    task.completed_at = datetime.utcnow()
+    note = (body.note if body else "") or task.reason
+    db.add(Interaction(parish_id=task.parish_id, donor_id=task.donor_id,
+                       kind=RULE_INTERACTION.get(task.rule, InteractionKind.note),
+                       date=date.today(), user_id=user.id, note=note))
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/tasks/{task_id}/snooze")
+def snooze_task(task_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    task = _task_for(task_id, user, db)
+    task.status = TaskStatus.snoozed
+    task.snoozed_until = max(date.today(), _effective_due(task)) + timedelta(days=7)
+    db.commit()
+    return {"ok": True, "snoozed_until": task.snoozed_until.isoformat()}
