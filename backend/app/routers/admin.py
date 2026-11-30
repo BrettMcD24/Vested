@@ -33,6 +33,16 @@ def list_users(db: Session = Depends(get_db)):
     ]
 
 
+@router.get("/workspaces")
+def workspaces(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Parishes this user can open: their own, or (for Vested) every parish that has finished a campaign."""
+    if user.role == Role.vested_admin:
+        q = select(Parish).where(Parish.pipeline_stage.in_([PipelineStage.campaign_done, PipelineStage.subscribing]))
+    else:
+        q = select(Parish).where(Parish.id == user.parish_id)
+    return [{"id": p.id, "name": p.name, "town": p.town, "slug": p.slug} for p in db.scalars(q.order_by(Parish.name)).all()]
+
+
 @router.get("/me")
 def me(user: User = Depends(current_user)):
     return {"id": user.id, "name": user.name, "role": user.role.value, "parish_id": user.parish_id}

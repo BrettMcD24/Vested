@@ -20,6 +20,9 @@ export interface WeekTask {
   anonymous: boolean;
   letter_id: number | null;
   letter_status: "draft" | "approved" | "sent" | null;
+  letter_delivery: "mail" | "email" | null;
+  rule: string;
+  occasion_on: string | null;
 }
 
 export interface RosterRow {
@@ -100,6 +103,8 @@ export interface DonorRow {
   first_names: string;
   address: string;
   birthday: string | null;
+  anniversary: string | null;
+  member_since: string | null;
   last_contact: string | null;
   phone: string;
   email: string;

@@ -190,7 +190,7 @@ def approve_letter(letter_id: int, user: User = Depends(current_user), db: Sessi
     return {"ok": True}
 
 
-def _send(l: Letter, user: User, db: Session) -> None:
+def _send(l: Letter, user: User, db: Session) -> Interaction:
     if l.status != LetterStatus.approved:
         raise HTTPException(400, "The pastor approves a letter before it is sent")
     if l.delivery == Delivery.email and not l.donor.email:
@@ -203,17 +203,19 @@ def _send(l: Letter, user: User, db: Session) -> None:
     how = "emailed" if l.delivery == Delivery.email else "mailed"
     kind = InteractionKind.email if l.delivery == Delivery.email else (
         InteractionKind.card if l.kind in ("birthday", "anniversary") else InteractionKind.letter)
-    db.add(Interaction(parish_id=l.parish_id, donor_id=l.donor_id, kind=kind, date=date.today(), user_id=user.id,
-                       note=f"{l.subject or _label(l.kind)}: {how}, signed by the pastor"))
+    x = Interaction(parish_id=l.parish_id, donor_id=l.donor_id, kind=kind, date=date.today(), user_id=user.id,
+                    note=f"{l.subject or _label(l.kind)}: {how}, signed by the pastor")
+    db.add(x)
+    return x
 
 
 @router.post("/letters/{letter_id}/send")
 def send_letter(letter_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     l = _letter(letter_id, user, db)
     _can_send(user)
-    _send(l, user, db)
+    x = _send(l, user, db)
     db.commit()
-    return {"ok": True, "email_simulated": EMAIL_IS_SIMULATED and l.delivery == Delivery.email}
+    return {"ok": True, "interaction_ids": [x.id], "email_simulated": EMAIL_IS_SIMULATED and l.delivery == Delivery.email}
 
 
 class LetterIds(BaseModel):
@@ -242,9 +244,47 @@ def send_many(parish_id: int, body: LetterIds, user: User = Depends(current_user
     parish_access(parish_id, user, db)
     _can_send(user)
     letters = _many(parish_id, body.ids, db)
-    for l in letters:
-        _send(l, user, db)
+    logged = [_send(l, user, db) for l in letters]
     db.commit()
     emailed = sum(1 for l in letters if l.delivery == Delivery.email)
     return {"ok": True, "sent": len(letters), "emailed": emailed, "mailed": len(letters) - emailed,
-            "email_simulated": EMAIL_IS_SIMULATED}
+            "interaction_ids": [x.id for x in logged], "email_simulated": EMAIL_IS_SIMULATED}
+
+
+class UndoBody(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=2000)
+    interaction_ids: list[int] = []
+
+
+@router.post("/parishes/{parish_id}/letters/unsend")
+def unsend_many(parish_id: int, body: UndoBody, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Undo for Send / Mark mailed, the same day: back to approved, and the timeline entries removed."""
+    parish_access(parish_id, user, db)
+    _can_send(user)
+    for l in _many(parish_id, body.ids, db):
+        if l.status == LetterStatus.sent and l.sent_on == date.today():
+            l.status = LetterStatus.approved
+            l.sent_on = None
+            if l.task and l.task.status == TaskStatus.done:
+                l.task.status = TaskStatus.open
+                l.task.completed_by = None
+    for xid in body.interaction_ids:
+        x = db.get(Interaction, xid)
+        if x and x.parish_id == parish_id and x.date == date.today():
+            db.delete(x)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/parishes/{parish_id}/letters/unapprove")
+def unapprove_many(parish_id: int, body: LetterIds, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Undo for Approve: back to the pastor's drafts, as long as nothing has been sent."""
+    parish_access(parish_id, user, db)
+    _can_sign(user)
+    for l in _many(parish_id, body.ids, db):
+        if l.status == LetterStatus.approved:
+            l.status = LetterStatus.draft
+            l.approved_by = None
+            l.approved_on = None
+    db.commit()
+    return {"ok": True}

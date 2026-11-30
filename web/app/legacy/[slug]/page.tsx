@@ -8,8 +8,7 @@ import useSWR from "swr";
 import { useState } from "react";
 import { apiGet, apiSend } from "@/lib/api";
 import type { LegacyPageData } from "@/lib/types";
-import { Button, inputClass } from "@/components/ui";
-import { Wordmark } from "@/components/wordmark";
+import { Button, inputClass, textareaClass } from "@/components/ui";
 
 export default function LegacyPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -21,18 +20,22 @@ export default function LegacyPage() {
   const { parish } = data;
 
   return (
-    <div className="min-h-screen bg-cream">
+    // Editorial, not administrative: Lora for reading, Playfair for headings, the warmer cream palette
+    <div className="min-h-screen bg-cream font-letter text-body">
+      <p className="border-b border-taupe/60 bg-paper px-4 py-1.5 text-center font-sans text-[12px] text-muted">
+        Illustrative demo: all St. Agnes data shown is fictional and for demonstration only.
+      </p>
       <section className="bg-burgundy text-cream">
         <div className="mx-auto max-w-5xl px-4 pb-14 pt-10">
-          <div className="text-xs uppercase tracking-[0.16em] text-gold-light">{parish.name} Parish · {parish.town}</div>
-          <h1 className="mt-3 max-w-2xl font-display text-4xl leading-tight text-cream md:text-5xl">
+          <div className="text-[15px] italic text-gold-light">{parish.name} Parish, {parish.town}</div>
+          <h1 className="mt-3 max-w-2xl font-display text-4xl font-medium leading-tight text-cream md:text-[52px]">
             Leave a legacy at {parish.name}
           </h1>
-          <p className="mt-4 max-w-2xl text-lg text-taupe">
+          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-taupe">
             We only have this parish because people before us remembered it. If you would like to do the same,
             everything you need for your attorney is here.
           </p>
-          <ol className="mt-8 grid gap-3 text-sm sm:grid-cols-4">
+          <ol className="mt-10 grid gap-3 font-sans text-sm sm:grid-cols-4">
             {["Get the bequest language", "Name the parish as a backup", "Choose what your gift supports", "Ask for an attorney"].map((t, i) => (
               <li key={t} className="flex items-center gap-2">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-gold-light font-display text-gold-light">{i + 1}</span>
@@ -55,9 +58,9 @@ export default function LegacyPage() {
             Use these details on the form your bank or insurer gives you:
           </p>
           <dl className="mt-4 grid gap-3 rounded border border-taupe-light bg-cream/60 p-4 text-sm sm:grid-cols-3">
-            <div className="sm:col-span-3"><dt className="text-xs uppercase tracking-[0.08em] text-muted">Beneficiary name</dt><dd className="mt-0.5 text-ink">{data.beneficiary_designation.name}</dd></div>
-            <div><dt className="text-xs uppercase tracking-[0.08em] text-muted">Federal tax ID</dt><dd className="mt-0.5 text-ink">{data.beneficiary_designation.tax_id}</dd></div>
-            <div className="sm:col-span-2"><dt className="text-xs uppercase tracking-[0.08em] text-muted">Address</dt><dd className="mt-0.5 text-ink">{data.beneficiary_designation.address}, {parish.town}, MA</dd></div>
+            <div className="sm:col-span-3"><dt className="font-sans text-[13px] text-muted">Beneficiary name</dt><dd className="mt-0.5 text-ink">{data.beneficiary_designation.name}</dd></div>
+            <div><dt className="font-sans text-[13px] text-muted">Federal tax ID</dt><dd className="mt-0.5 text-ink">{data.beneficiary_designation.tax_id}</dd></div>
+            <div className="sm:col-span-2"><dt className="font-sans text-[13px] text-muted">Address</dt><dd className="mt-0.5 text-ink">{data.beneficiary_designation.address}, {parish.town}, MA</dd></div>
           </dl>
           <p className="mt-3 text-sm text-muted">An IRA left to the parish passes without income tax, which can leave more for your family from the rest of your estate. Ask your advisor.</p>
         </Step>
@@ -67,7 +70,7 @@ export default function LegacyPage() {
           <div className="flex flex-wrap gap-2">
             {data.funds.map((f) => (
               <button key={f.id} type="button" onClick={() => setFundId(fundId === f.id ? null : f.id)}
-                      className={`rounded-full border px-4 py-1.5 text-sm transition-colors ${fundId === f.id ? "border-burgundy bg-burgundy text-cream" : "border-taupe bg-paper text-ink hover:border-gold"}`}>
+                      className={`rounded-full border px-4 py-1.5 font-sans text-sm transition-colors ${fundId === f.id ? "border-burgundy bg-burgundy text-cream" : "border-taupe bg-paper text-ink hover:border-gold"}`}>
                 {f.name}
               </button>
             ))}
@@ -78,10 +81,11 @@ export default function LegacyPage() {
           <ContactForm slug={slug} data={data} fundId={fundId} setFundId={setFundId} />
         </Step>
 
-        <footer className="pt-6 text-center text-xs text-muted">
+        <footer className="pt-6 text-center font-sans text-[13px] text-muted">
           <p>This page is a guide, not legal advice. Please review any language with your own attorney.</p>
           <p className="mt-3 flex items-center justify-center gap-2">
-            <span>Legacy program run with</span> <Wordmark light={false} className="text-sm" />
+            <span>Legacy program run with</span>
+            <span className="font-display text-sm tracking-[0.18em] text-burgundy"><span className="text-gold">V</span>ESTED</span>
           </p>
         </footer>
       </main>
@@ -91,10 +95,10 @@ export default function LegacyPage() {
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <section id={`step-${n}`} className="rounded-md border border-taupe bg-paper p-6 md:p-8">
-      <div className="mb-4 flex items-baseline gap-3">
+    <section id={`step-${n}`} className="rounded-panel border border-taupe/70 bg-paper p-6 md:p-10">
+      <div className="mb-5 flex items-baseline gap-3">
         <span className="font-display text-3xl text-gold">{n}</span>
-        <h2 className="text-2xl">{title}</h2>
+        <h2 className="font-display text-[26px] font-medium leading-snug text-ink">{title}</h2>
       </div>
       {children}
     </section>
@@ -122,12 +126,12 @@ function BequestLanguage({ data }: { data: LegacyPageData }) {
       <div className="mb-4 flex flex-wrap gap-2" role="tablist">
         {data.bequest_language.map((b) => (
           <button key={b.key} role="tab" aria-selected={active === b.key} onClick={() => setActive(b.key)}
-                  className={`rounded border px-3 py-1.5 text-sm ${active === b.key ? "border-burgundy text-burgundy" : "border-taupe-light text-muted hover:text-ink"}`}>
+                  className={`rounded-control border px-3 py-1.5 font-sans text-sm ${active === b.key ? "border-burgundy text-burgundy" : "border-taupe-light text-muted hover:text-ink"}`}>
             {b.label}
           </button>
         ))}
       </div>
-      <blockquote className="border-l-2 border-gold bg-cream/60 px-5 py-4 font-body text-lg leading-relaxed text-ink">
+      <blockquote className="border-l-2 border-gold bg-cream/60 px-5 py-4 text-lg leading-relaxed text-ink">
         &ldquo;{current.text}&rdquo;
         <span className="mt-3 block text-base text-body">&ldquo;{data.flexibility_clause}&rdquo;</span>
       </blockquote>
@@ -176,7 +180,7 @@ function ContactForm({ slug, data, fundId, setFundId }: {
   );
 
   return (
-    <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
+    <form onSubmit={submit} className="grid gap-4 font-sans md:grid-cols-2">
       <div className="space-y-3">
         <label className="block text-sm">Your name
           <input className={inputClass} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -201,7 +205,7 @@ function ContactForm({ slug, data, fundId, setFundId }: {
           </select>
         </label>
         <label className="block text-sm">Anything else (optional)
-          <textarea className={inputClass} rows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+          <textarea className={textareaClass} rows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-3 md:col-span-2">

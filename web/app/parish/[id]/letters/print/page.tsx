@@ -6,7 +6,8 @@ import useSWR from "swr";
 import { swrFetcher } from "@/lib/api";
 import type { Letter } from "@/lib/types";
 import { useUser } from "@/components/user-context";
-import { Button } from "@/components/ui";
+import { Button, EmptyState, LoadingRows } from "@/components/ui";
+import { LetterSheet, letterDate } from "@/components/letter-sheet";
 
 export default function PrintLettersPage() {
   const { id } = useParams<{ id: string }>();
@@ -18,27 +19,24 @@ export default function PrintLettersPage() {
     user ? [`/api/parishes/${id}/letters${status ? `?status=${status}` : ""}`, user.id] : null, swrFetcher,
   );
 
-  if (!data) return <main className="p-8">Loading...</main>;
+  if (!data) return <main className="mx-auto max-w-[8.5in] px-6 py-8"><LoadingRows rows={3} /></main>;
   const letters = wanted.size ? data.filter((l) => wanted.has(String(l.id))) : data;
-  const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8">
-      <div className="no-print mb-6 flex items-center justify-between">
-        <p className="text-sm text-muted">{letters.length} letter{letters.length === 1 ? "" : "s"}, one per page.</p>
-        <Button variant="primary" onClick={() => window.print()}>Print</Button>
+    <main className="mx-auto max-w-[9in] px-6 py-8 print:p-0">
+      <div className="no-print mb-6 flex items-center justify-between gap-3">
+        <p className="text-sm text-ink-2">{letters.length} letter{letters.length === 1 ? "" : "s"}, one per page, on parish letterhead.</p>
+        <Button variant="primary" onClick={() => window.print()} disabled={!letters.length}>Print</Button>
       </div>
-      {letters.map((l) => (
-        <article key={l.id} className="mb-8 break-after-page bg-white px-12 py-14 shadow-sm print:mb-0 print:shadow-none">
-          <header className="mb-10 border-b border-taupe pb-4 text-center">
-            <div className="font-display text-2xl text-burgundy">{l.parish_name} Parish</div>
-            <div className="text-sm text-muted">{l.parish_town}, Massachusetts</div>
-          </header>
-          <p className="mb-6 text-sm text-ink">{today}</p>
-          <p className="mb-8 whitespace-pre-line text-sm text-ink">{l.household}{l.address ? `\n${l.address}` : ""}</p>
-          <p className="whitespace-pre-line font-body leading-relaxed text-ink">{l.body}</p>
-        </article>
-      ))}
+      {letters.length === 0 && <EmptyState title="No letters to print" />}
+      <div className="space-y-8 print:space-y-0">
+        {letters.map((l) => (
+          <div key={l.id} className="break-after-page">
+            <LetterSheet parishName={l.parish_name} parishTown={l.parish_town} date={letterDate()}
+                         recipient={l.household} address={l.address} body={l.body} />
+          </div>
+        ))}
+      </div>
     </main>
   );
 }

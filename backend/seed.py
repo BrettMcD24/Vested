@@ -122,6 +122,19 @@ def build_donors(db, parish: Parish, funds: list[Fund], count: int, campaign_day
     return donors
 
 
+def _fit_plan(pattern: list, counts: dict) -> list:
+    """Reorder a repeating stage pattern so it holds exactly the counts wanted, keeping stages interleaved."""
+    left = dict(counts)
+    out = []
+    for stage in pattern:
+        if left.get(stage, 0) > 0:
+            out.append(stage)
+            left[stage] -= 1
+    for stage, n in left.items():  # whatever the pattern ran short of
+        out.extend([stage] * n)
+    return out
+
+
 def run():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
@@ -211,18 +224,24 @@ def run():
 
     # ---- Donors ----
     S = GiftStage
-    agnes_plan = [S.told_parish, S.stopped_at_table, S.took_language, S.told_parish, S.acted, S.told_parish,
-                  S.took_language, S.told_parish, S.acted, S.stopped_at_table, S.told_parish, S.told_parish,
-                  S.took_language, S.acted, S.told_parish]
-    agnes = build_donors(db, p["agnes"], agnes_funds, 45, agnes_day, agnes_plan, 0, [agnes_bm, agnes_pastor])
+    # Funnel just above the pitch's bars, out of 1,150 households reached at Mass:
+    # 130 stopped at a table (11%), 65 took the language home (5.7%), 28 acted (2.4%), 18 told the parish.
+    # Spread across the list so every stage shows up throughout.
+    agnes_plan = (
+        [S.told_parish, S.stopped_at_table, S.took_language, S.stopped_at_table, S.acted,
+         S.stopped_at_table, S.took_language, S.stopped_at_table, S.took_language, S.told_parish] * 13
+    )
+    agnes_plan = _fit_plan(agnes_plan, {S.told_parish: 18, S.acted: 10, S.took_language: 37, S.stopped_at_table: 65})
+    agnes = build_donors(db, p["agnes"], agnes_funds, len(agnes_plan), agnes_day, agnes_plan, 0, [agnes_bm, agnes_pastor])
     brendan = build_donors(db, p["brendan"], brendan_funds, 18, brendan_day,
                            [S.told_parish, S.told_parish, S.acted, S.took_language, S.told_parish, S.received], 20,
                            [brendan_bm, brendan_pastor])
 
     # Make sure the demo week has something in every group at St. Agnes
-    for d, n in zip(agnes[1:5], (2, 5, 9, 12)):
+    engaged_agnes = [d for d in agnes if any(i.stage != S.stopped_at_table for i in d.intentions)]
+    for d, n in zip(engaged_agnes[1:5], (2, 5, 9, 12)):
         d.birthday = date(d.birthday.year, *(days(n).month, days(n).day))
-    married = [d for d in agnes if d.anniversary][:2]
+    married = [d for d in engaged_agnes if d.anniversary][:2]
     for d, n in zip(married, (4, 11)):
         d.anniversary = date(d.anniversary.year, days(n).month, days(n).day)
     fresh = [i for d in agnes for i in d.intentions if i.stage == S.told_parish][:3]

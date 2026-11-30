@@ -7,8 +7,21 @@ and for demonstration only. Every donor, number and other parish is made up, and
 labeled "Demo".
 
 Same stack as Ted's Scheduler: FastAPI + SQLAlchemy backend, Next.js 16 + React 19 + Tailwind 4 frontend.
-Styled to match the pitch deck: burgundy `#5B1A24`, dark brown `#2B1D1A`, cream `#F6EFE2`, gold `#B38A32`;
-Playfair Display headings, Lora text (self-hosted, so it works offline).
+## Design system
+
+Tokens live in `web/app/globals.css`; shared pieces in `web/components/ui.tsx`.
+
+- **Color:** warm off-white `#F8F7F4` background, white surfaces, sidebar `#F0EDE7`, text `#292724` / `#706B65`,
+  borders `#E5E1DA`. Burgundy `#5B1A24` only for primary actions, the current page and the brand; antique gold
+  `#B38A32` as an occasional accent. Success `#41765A`, overdue `#A23A2F`.
+- **Type:** Playfair Display for page titles and the wordmark, Source Sans 3 for the interface, Lora for letters
+  (and the public legacy page). All self-hosted, so it works offline. Scale: title 32, section 20, body 15, meta 13.
+- **Icons:** Lucide, only in the sidebar and a few actions.
+- **Three treatments:** the parish app is calm and task-first; the public legacy page is editorial; the Vested team
+  console is dense and analytical (and the only place with dollar figures).
+- **Interaction:** one primary action per row (it changes with where the letter is), everything else in an overflow
+  menu; Undo on done, snooze, approve, send and stage changes; skeleton loading, empty and error states; visible
+  keyboard focus.
 
 ## Run it (two terminals)
 
@@ -57,7 +70,7 @@ A parish user who opens another parish's URL gets "Parish not found" (scoping wo
   so we can ask parishes later what they've received.
 - **Vested drafts, the pastor signs.** Thank-yous, birthday and anniversary cards are drafted automatically.
   The pastor reads, edits and approves; the office prints (one letter per page on parish letterhead) and marks them mailed.
-- **Donor care** (`/parish/{id}/donor-care`): the donor database (search and filter by stage, fund, contact
+- **Households** (`/parish/{id}/households`) and **Correspondence** (`/parish/{id}/correspondence`, editor at `/correspondence/new`): the household directory (search and filter by stage, fund, contact
   preference), then write one letter from a template (thank-you, check-in, legacy society update, Christmas,
   will review, blank) and the app makes a personal copy for each household picked, using fill-ins like
   `{first_names}` and `{parish}`. Drafts go to the pastor; a letter the pastor writes himself is approved at once.

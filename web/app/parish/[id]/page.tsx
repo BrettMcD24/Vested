@@ -1,152 +1,154 @@
 "use client";
 
+// This week: what the parish office needs to do, in order. Birthdays and anniversaries first.
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import useSWR from "swr";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { apiSend, swrFetcher } from "@/lib/api";
-import { GIFT_STAGE_HELP, GIFT_STAGE_LABELS, shortDate } from "@/lib/format";
+import { addDaysIso, shortDate } from "@/lib/format";
 import type { ParishDashboard, WeekTask } from "@/lib/types";
 import { useUser } from "@/components/user-context";
-import { Badge, Button, ButtonLink, Card, PageTitle, Stat } from "@/components/ui";
-import { PastorSummary } from "@/components/pastor-summary";
-import { CampaignCard } from "@/components/campaign-card";
+import { useToast } from "@/components/toast";
+import { Button, ButtonLink, EmptyState, ErrorState, FilterTabs, LoadingRows, PageHeader, Panel } from "@/components/ui";
+import { OutreachRow } from "@/components/outreach-row";
+import { LegacyOverview } from "@/components/legacy-overview";
+import { PastorHome } from "@/components/pastor-home";
 
-export default function ParishDashboardPage() {
+type Filter = "all" | "overdue" | "ready" | "pastor";
+
+export default function ThisWeekPage() {
   const { id } = useParams<{ id: string }>();
   const { user } = useUser();
-  const { data, error, mutate } = useSWR<ParishDashboard>(
-    user ? [`/api/parishes/${id}/dashboard`, user.id] : null,
-    swrFetcher,
-  );
+  const { data, error, mutate } = useSWR<ParishDashboard>(user ? [`/api/parishes/${id}/dashboard`, user.id] : null, swrFetcher);
+  const [filter, setFilter] = useState<Filter>("all");
 
-  if (error) return <Main><p className="text-burgundy">{error.message}</p></Main>;
-  if (!data) return <Main><p>Loading...</p></Main>;
-  if (user?.role === "pastor") return <Main><PastorSummary data={data} onChange={mutate} /></Main>;
-
-  const { parish, stats } = data;
-  const maxStage = Math.max(1, ...data.stages.map((s) => s.count));
+  if (user?.role === "pastor") return <PastorHome parishId={id} dashboard={data} onChange={mutate} />;
 
   return (
-    <Main>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <PageTitle
-          eyebrow={`This week · ${shortDate(data.today)} to ${shortDate(addDays(data.today, 6))}`}
-          title={`${parish.name}, ${parish.town}`}
-          sub={`${parish.diocese} · ${parish.households.toLocaleString()} registered households`}
-        />
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink href={`/parish/${parish.id}/donor-care`} variant="primary">Donor care: write a letter</ButtonLink>
-          <ButtonLink href={`/legacy/${parish.slug}`} target="_blank">Open the parish legacy page</ButtonLink>
-        </div>
-      </div>
-
-      <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat accent label="To do this week" value={String(data.this_week_count)}
-              sub={data.overdue_count ? `${data.overdue_count} overdue` : "Nothing overdue"} />
-        <Stat label="Letters ready to send" value={String(stats.letters_to_mail)}
-              sub={`${stats.letters_to_sign} waiting on the pastor`} />
-        <Stat label="Legacy members" value={String(stats.legacy_members)} sub="told the parish their gift is in their plan" />
-        <Stat label="Took bequest language" value={String(stats.took_language)} sub={`${stats.acted} have acted on it`} />
-      </div>
-
-      <div className="mt-6 grid gap-6 md:grid-cols-3">
-        <div className="md:col-span-2">
-          <Card title="Who to reach this week">
-            {data.this_week.length === 0 && <p className="text-sm text-muted">Nobody to contact this week.</p>}
-            {data.this_week.map((group) => (
-              <section key={group.rule} className="mb-6 last:mb-0">
-                <h3 className="mb-2 flex items-baseline gap-2 text-lg">
-                  {group.label} <span className="font-body text-sm text-muted">{group.tasks.length}</span>
-                </h3>
-                <ul className="divide-y divide-taupe-light rounded border border-taupe-light">
-                  {group.tasks.map((t) => <TaskRow key={t.id} task={t} parishId={id} onChange={mutate} />)}
-                </ul>
-              </section>
-            ))}
-          </Card>
-        </div>
-
-        <div className="space-y-6">
-          {data.campaign && <CampaignCard campaign={data.campaign} />}
-
-          <Card title="Where people are">
-            <ul className="space-y-2.5 text-sm">
-              {data.stages.map((s) => (
-                <li key={s.stage} title={GIFT_STAGE_HELP[s.stage]}>
-                  <div className="flex justify-between text-ink">
-                    <span>{GIFT_STAGE_LABELS[s.stage] ?? s.stage}</span>
-                    <span>{s.count}</span>
-                  </div>
-                  <div className="mt-1 h-1.5 rounded-full bg-taupe-light">
-                    <div className="h-1.5 rounded-full bg-burgundy" style={{ width: `${(s.count / maxStage) * 100}%` }} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Card>
-
-          <Card title="Recent activity">
-            <ul className="space-y-2 text-sm">
-              {data.recent_activity.map((a, i) => (
-                <li key={i}>
-                  <span className="text-muted">{shortDate(a.date)}</span> · <span className="text-ink">{a.household}</span>: {a.note}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
-      </div>
-    </Main>
+    <main className="mx-auto max-w-[1180px] px-6 py-8">
+      <PageHeader
+        title="This week"
+        meta={data ? `${data.parish.name}, ${data.parish.town} · ${shortDate(data.today)} to ${shortDate(addDaysIso(data.today, 6))}` : " "}
+        actions={<ButtonLink variant="primary" href={`/parish/${id}/correspondence/new`}><Plus size={15} /> Write letter</ButtonLink>}
+      />
+      {error && <div className="mt-6"><ErrorState error={error} onRetry={() => mutate()} /></div>}
+      {!data && !error && <Panel className="mt-6"><LoadingRows rows={6} /></Panel>}
+      {data && <Week data={data} parishId={id} filter={filter} setFilter={setFilter} onChange={mutate} />}
+    </main>
   );
 }
 
-function TaskRow({ task: t, parishId, onChange }: { task: WeekTask; parishId: string; onChange: () => void }) {
+function Week({ data, parishId, filter, setFilter, onChange }: {
+  data: ParishDashboard; parishId: string; filter: Filter; setFilter: (f: Filter) => void; onChange: () => void;
+}) {
+  const all = useMemo(() => data.this_week.flatMap((g) => g.tasks), [data]);
+  const counts = {
+    all: all.length,
+    overdue: all.filter((t) => t.overdue).length,
+    ready: all.filter((t) => t.letter_status === "approved").length,
+    pastor: all.filter((t) => t.letter_status === "draft").length,
+  };
+  const keep = (t: WeekTask) =>
+    filter === "all" || (filter === "overdue" && t.overdue) ||
+    (filter === "ready" && t.letter_status === "approved") || (filter === "pastor" && t.letter_status === "draft");
+  const groups = data.this_week.map((g) => ({ ...g, tasks: g.tasks.filter(keep) })).filter((g) => g.tasks.length);
+
+  return (
+    <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="min-w-0">
+        <FilterTabs<Filter> value={filter} onChange={setFilter} options={[
+          { value: "all", label: "All", count: counts.all },
+          { value: "overdue", label: "Overdue", count: counts.overdue },
+          { value: "ready", label: "Ready to send", count: counts.ready },
+          { value: "pastor", label: "Awaiting pastor", count: counts.pastor },
+        ]} />
+
+        <Panel padded={false} className="mt-3">
+          {groups.length === 0 && (
+            <EmptyState title={filter === "all" ? "Nobody to reach this week" : "Nothing here"}>
+              {filter === "all" ? "New birthdays, thank-yous and check-ins appear as their dates come up." : "Try another filter."}
+            </EmptyState>
+          )}
+          {groups.map((g, i) => (
+            <section key={g.rule} className={i > 0 ? "border-t border-line" : ""} aria-label={g.label}>
+              <GroupHeader label={g.label} tasks={g.tasks} parishId={parishId} onChange={onChange} />
+              <ul className="divide-y divide-line">
+                {g.tasks.map((t) => <OutreachRow key={t.id} task={t} parishId={parishId} onChange={onChange} />)}
+              </ul>
+            </section>
+          ))}
+        </Panel>
+      </div>
+
+      <aside className="space-y-6">
+        <LegacyOverview data={data} parishId={parishId} />
+        <RecentActivity data={data} />
+      </aside>
+    </div>
+  );
+}
+
+// Group header with a bulk action when several letters in the group are ready to go
+function GroupHeader({ label, tasks, parishId, onChange }: { label: string; tasks: WeekTask[]; parishId: string; onChange: () => void }) {
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
-  async function act(action: "complete" | "snooze") {
+  const toPrint = tasks.filter((t) => t.letter_status === "approved" && t.letter_delivery === "mail" && t.letter_id);
+  const toEmail = tasks.filter((t) => t.letter_status === "approved" && t.letter_delivery === "email" && t.letter_id);
+
+  async function sendEmails() {
     setBusy(true);
     try {
-      await apiSend(`/api/tasks/${t.id}/${action}`, "POST");
-      onChange();
+      const ids = toEmail.map((t) => t.letter_id!);
+      const res = await apiSend<{ interaction_ids: number[] }>(`/api/parishes/${parishId}/letters/send`, "POST", { ids });
+      toast.show(`${ids.length} emailed (simulated in the demo)`, {
+        undo: async () => {
+          await apiSend(`/api/parishes/${parishId}/letters/unsend`, "POST", { ids, interaction_ids: res.interaction_ids });
+          onChange();
+        },
+      });
+    } catch (e) {
+      toast.show(e instanceof Error ? e.message : "Couldn't send", { tone: "error" });
     } finally {
       setBusy(false);
+      onChange();
     }
   }
+
   return (
-    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/parish/${parishId}/donors/${t.donor_id}`} className="font-medium text-ink hover:text-burgundy hover:underline">
-            {t.household}
-          </Link>
-          {t.anonymous && <Badge>Anonymous</Badge>}
-          {t.letter_status === "draft" && <Badge tone="gold">Pastor reviewing letter</Badge>}
-          {t.letter_status === "approved" && <Badge tone="good">Letter approved</Badge>}
-        </div>
-        <div className="text-muted">
-          {t.reason} · prefers {t.preferred_contact}
-          {t.preferred_contact === "phone" && t.phone ? ` (${t.phone})` : ""}
-        </div>
+    <div className="flex items-center justify-between gap-3 bg-canvas/60 px-4 py-2">
+      <h2 className="text-[13px] font-semibold text-ink-2">
+        {label} <span className="font-normal text-ink-3">· {tasks.length}</span>
+      </h2>
+      <div className="flex gap-1">
+        {toPrint.length > 1 && (
+          <ButtonLink size="sm" variant="ghost" target="_blank" href={`/parish/${parishId}/letters/print?ids=${toPrint.map((t) => t.letter_id).join(",")}`}>
+            Print {toPrint.length} ready
+          </ButtonLink>
+        )}
+        {toEmail.length > 1 && <Button size="sm" variant="ghost" disabled={busy} onClick={sendEmails}>Send {toEmail.length} emails</Button>}
       </div>
-      <span className={t.overdue ? "font-medium text-burgundy" : "text-muted"}>
-        {t.overdue ? "Overdue, " : "Due "}{shortDate(t.due_on)}
-      </span>
-      {t.letter_status === "approved" && t.letter_id && (
-        <ButtonLink href={`/parish/${parishId}/letters/print?id=${t.letter_id}`} target="_blank">Print</ButtonLink>
-      )}
-      <Button variant="primary" disabled={busy} onClick={() => act("complete")}>
-        {t.letter_status === "approved" ? "Mailed" : "Done"}
-      </Button>
-      <Button variant="quiet" disabled={busy} onClick={() => act("snooze")}>Snooze a week</Button>
-    </li>
+    </div>
   );
 }
 
-function Main({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>;
-}
-
-function addDays(iso: string, n: number): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+function RecentActivity({ data }: { data: ParishDashboard }) {
+  const items = data.recent_activity.slice(0, 5);
+  if (!items.length) return null;
+  return (
+    <section>
+      <h2 className="mb-2 text-[13px] font-semibold text-ink-2">Recent activity</h2>
+      <ol className="space-y-2.5 text-sm">
+        {items.map((a, i) => (
+          <li key={i} className="leading-snug">
+            <span className="text-ink">{a.household}</span>
+            <span className="text-ink-2"> · {a.note}</span>
+            <div className="text-meta text-ink-3">{shortDate(a.date)}</div>
+          </li>
+        ))}
+      </ol>
+      <Link href={`/parish/${data.parish.id}/households`} className="mt-3 inline-block text-sm font-semibold text-burgundy hover:underline">All households →</Link>
+    </section>
+  );
 }

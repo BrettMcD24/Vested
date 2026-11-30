@@ -74,9 +74,12 @@ def generate_tasks(db: Session, today: date | None = None, parish_id: int | None
         new_tasks.append((task, donor, fund_name))
 
     for donor in donors:
-        # Birthday and anniversary cards
+        engaged = any(i.stage != GiftStage.stopped_at_table for i in donor.intentions)
+        acted = any(i.stage in (GiftStage.acted, GiftStage.told_parish, GiftStage.received) for i in donor.intentions)
+
+        # Birthday and anniversary cards for anyone who took the language home or further
         for rule, d, label in (("birthday", donor.birthday, "Birthday"), ("anniversary", donor.anniversary, "Wedding anniversary")):
-            if not d:
+            if not d or not engaged:
                 continue
             occurs = _next_occurrence(d, today)
             due = occurs - timedelta(days=CARD_LEAD_DAYS)
@@ -103,10 +106,9 @@ def generate_tasks(db: Session, today: date | None = None, parish_id: int | None
             if due and due >= today - timedelta(days=30):
                 add(donor, "will_review", due, "3 years since they told the parish: suggest a will review")
 
-        # Check-in 6 months after Legacy Sunday, then yearly, for anyone who took the language home or further
+        # Check-in 6 months after Legacy Sunday, then yearly, for anyone who acted on it
         campaign = last_campaign.get(donor.parish_id)
-        engaged = any(i.stage != GiftStage.stopped_at_table for i in donor.intentions)
-        if campaign and engaged:
+        if campaign and acted:
             # Spread check-ins over 4 weeks so one campaign doesn't land 50 calls in a single week
             spread = timedelta(days=donor.id % 28)
             due = _periodic_due(campaign.first_weekend + spread, 182, 365, today)

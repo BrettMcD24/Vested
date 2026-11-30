@@ -87,6 +87,10 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
             "anonymous": d.anonymous,
             "letter_id": letter.id if letter else None,
             "letter_status": letter.status.value if letter else None,
+            "letter_delivery": letter.delivery.value if letter else None,
+            "rule": t.rule,
+            # the day itself, for birthdays and anniversaries (the task is due a week before so the card arrives)
+            "occasion_on": (t.due_on + timedelta(days=7)).isoformat() if t.rule in ("birthday", "anniversary") else None,
         })
     this_week = [
         {"rule": rule, "label": RULE_LABELS.get(rule, rule), "tasks": groups[rule]}
@@ -202,6 +206,8 @@ def list_donors(parish_id: int, user: User = Depends(current_user), db: Session 
             "fund": best.fund.name if best and best.fund else None,
             "address": d.address,
             "birthday": d.birthday and d.birthday.isoformat(),
+            "anniversary": d.anniversary and d.anniversary.isoformat(),
+            "member_since": best.documented_on.isoformat() if best and best.documented_on else None,
             "last_contact": last_contact[d.id].isoformat() if d.id in last_contact else None,
         }
         if show_amounts:
@@ -231,15 +237,16 @@ def complete_task(task_id: int, body: CompleteBody | None = None, user: User = D
     task.completed_by = user.id
     task.completed_at = datetime.utcnow()
     note = (body.note if body else "") or task.reason
-    db.add(Interaction(parish_id=task.parish_id, donor_id=task.donor_id,
-                       kind=RULE_INTERACTION.get(task.rule, InteractionKind.note),
-                       date=date.today(), user_id=user.id, note=note))
+    interaction = Interaction(parish_id=task.parish_id, donor_id=task.donor_id,
+                              kind=RULE_INTERACTION.get(task.rule, InteractionKind.note),
+                              date=date.today(), user_id=user.id, note=note)
+    db.add(interaction)
     letter = db.scalar(select(Letter).where(Letter.task_id == task.id))
     if letter and letter.status == LetterStatus.approved:
         letter.status = LetterStatus.sent
         letter.sent_on = date.today()
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "interaction_id": interaction.id}
 
 
 @router.post("/tasks/{task_id}/snooze")
@@ -249,3 +256,28 @@ def snooze_task(task_id: int, user: User = Depends(current_user), db: Session = 
     task.snoozed_until = max(date.today(), _effective_due(task)) + timedelta(days=7)
     db.commit()
     return {"ok": True, "snoozed_until": task.snoozed_until.isoformat()}
+
+
+class ReopenBody(BaseModel):
+    interaction_id: int | None = None  # the contact logged when it was marked done, to take back
+
+
+@router.post("/tasks/{task_id}/reopen")
+def reopen_task(task_id: int, body: ReopenBody | None = None, user: User = Depends(current_user),
+                db: Session = Depends(get_db)):
+    """Undo for Done and Snooze: put the task back on the list exactly as it was."""
+    task = _task_for(task_id, user, db)
+    task.status = TaskStatus.open
+    task.snoozed_until = None
+    task.completed_by = None
+    task.completed_at = None
+    if body and body.interaction_id:
+        x = db.get(Interaction, body.interaction_id)
+        if x and x.donor_id == task.donor_id and x.date == date.today():
+            db.delete(x)
+    letter = db.scalar(select(Letter).where(Letter.task_id == task.id))
+    if letter and letter.status == LetterStatus.sent and letter.sent_on == date.today():
+        letter.status = LetterStatus.approved
+        letter.sent_on = None
+    db.commit()
+    return {"ok": True}

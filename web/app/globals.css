@@ -1,70 +1,131 @@
 @import "tailwindcss";
 
-/* Vested brand, taken from the pitch deck: burgundy, dark brown, cream and gold;
-   Playfair Display for headings and the wordmark, Lora for text. */
+/*
+  Vested design tokens.
+  Neutral surfaces do most of the work; burgundy marks primary actions, the current page and the brand;
+  gold is an occasional accent, never ordinary interface text.
+  Type: Playfair Display for page titles and the wordmark, Source Sans 3 for the interface,
+  Lora for letters (the one place the app should feel like paper).
+*/
 @theme {
+  /* surfaces */
+  --color-canvas: #f8f7f4; /* page background */
+  --color-surface: #ffffff; /* lists, panels */
+  --color-sidebar: #f0ede7;
+  --color-hover: #f3f1ec;
+  --color-line: #e5e1da; /* borders and dividers */
+  --color-line-strong: #d6d1c8;
+
+  /* text */
+  --color-ink: #292724;
+  --color-ink-2: #706b65; /* secondary text */
+  --color-ink-3: #8f8a83; /* placeholders, disabled */
+
+  /* brand */
   --color-burgundy: #5b1a24;
-  --color-burgundy-deep: #45131b;
-  --color-ink: #2b1d1a;
-  --color-body: #5a4a42;
-  --color-muted: #7d6c61;
+  --color-burgundy-hover: #4a141d;
+  --color-burgundy-tint: #f5ecee;
+  --color-gold: #b38a32;
+  --color-gold-tint: #f6efe0;
+
+  /* meaning */
+  --color-success: #41765a;
+  --color-success-tint: #e9f1ec;
+  --color-overdue: #a23a2f;
+  --color-overdue-tint: #f9ecea;
+
+  /* public legacy page keeps the warmer, editorial palette */
   --color-cream: #f6efe2;
   --color-paper: #fffdf8;
-  --color-gold: #b38a32;
-  --color-gold-light: #d4b26a;
   --color-taupe: #cdbfa8;
   --color-taupe-light: #e8dfd0;
-  --color-good: #3f6b3a;
+  --color-gold-light: #d4b26a;
+  --color-body: #5a4a42;
+  --color-muted: #7d6c61;
+  --color-burgundy-deep: #45131b;
+  --color-good: #41765a;
 
-  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
-  --font-body: "Lora", Georgia, "Times New Roman", serif;
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-letter: "Lora", Georgia, serif;
+
+  /* type scale: page title 32, section 20, body 15, meta 13 */
+  --text-title: 2rem;
+  --text-title--line-height: 1.2;
+  --text-section: 1.25rem;
+  --text-section--line-height: 1.35;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5;
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.4;
+
+  --radius-control: 6px;
+  --radius-panel: 8px;
 }
 
-/* Base styles sit in Tailwind's base layer so utility classes (e.g. text-cream) can override them */
 @layer base {
   html {
-    background: var(--color-cream);
+    background: var(--color-canvas);
   }
-
   body {
-    font-family: var(--font-body);
-    color: var(--color-body);
-    background: var(--color-cream);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    color: var(--color-ink);
+    background: var(--color-canvas);
     -webkit-font-smoothing: antialiased;
   }
-
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
     color: var(--color-ink);
-    font-weight: 500;
   }
-
-  /* Playfair's default old-style numerals bounce; lining numerals read cleanly in stats */
-  .font-display,
-  h1,
-  h2,
-  h3 {
+  .font-display {
     font-variant-numeric: lining-nums;
   }
+  /* One visible focus style everywhere, for keyboard users */
+  :focus-visible {
+    outline: 2px solid var(--color-burgundy);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  ::selection {
+    background: var(--color-burgundy-tint);
+  }
 }
 
-/* Tables read as quiet ledgers */
-.ledger th {
-  font-family: var(--font-body);
-  font-weight: 400;
-  font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-muted);
+@layer components {
+/* Quiet data tables: dividers, not boxes */
+.table-quiet th {
+  font-weight: 600;
+  font-size: var(--text-meta);
+  color: var(--color-ink-2);
   text-align: left;
   padding: 0 1rem 0.5rem 0;
+  white-space: nowrap;
 }
-.ledger td {
-  padding: 0.5rem 1rem 0.5rem 0;
-  border-top: 1px solid var(--color-taupe-light);
+.table-quiet td {
+  padding: 0.625rem 1rem 0.625rem 0;
+  border-top: 1px solid var(--color-line);
   vertical-align: top;
+}
+}
+
+/* Skeleton loading blocks */
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.skeleton {
+  background: var(--color-line);
+  border-radius: 4px;
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
 }
 
 /* Printed letters: only the letter, on plain paper */
