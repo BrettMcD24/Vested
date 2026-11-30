@@ -123,3 +123,15 @@ web/
   components/donor-care/ database, composer, send-queue, history
   lib/api.ts, types.ts, format.ts
 ```
+
+## This week, the household drawer and the legacy page
+
+- **This week** (`/parish/{id}`, `?week=YYYY-MM-DD` for another week): weekly outreach completion, a seven-day strip of
+  birthdays and anniversaries, and a quiet outreach queue. Clicking a household opens a drawer (contact, occasions,
+  past correspondence, the card on its way) without leaving the page. `GET /api/parishes/{id}/dashboard?week=` returns
+  `summary`, `occasions` and `done_this_week`; `GET /api/donors/{id}` now includes `letters`.
+- **Legacy page** (`/legacy/{slug}`): photo-led and editorial, with "Prepare language for your attorney" (preferences
+  summary and sample wording, marked as a design concept), beneficiary details, fund choice and the contact form.
+  Signed-in staff see a **Customize this page** preview panel (changes show live, nothing is saved).
+- Demo photos in `web/public/legacy/` are of St. Ignatius Church, Chestnut Hill, from the parish's Facebook page,
+  used as stand-ins for the fictional St. Agnes. Get the parish's permission before using them anywhere public.

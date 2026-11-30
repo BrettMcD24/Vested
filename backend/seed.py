@@ -8,12 +8,12 @@ Dates are relative to today so the demo always looks current.
 """
 
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from app.db import Base, SessionLocal, engine
 from app.models import (
     Campaign, Donor, Fund, GiftIntention, GiftStage, GiftType, Interaction, InteractionKind, Invoice, LifeEvent,
-    LifeEventKind, Letter, LetterBatch, LetterStatus, Parish, PipelineStage, Role, Subscription, SubscriptionStatus, Task, User,
+    LifeEventKind, Letter, LetterBatch, LetterStatus, Parish, PipelineStage, Role, Subscription, SubscriptionStatus, Task, TaskStatus, User,
 )
 from sqlalchemy import select
 from app.letters import TEMPLATES, default_delivery, merge
@@ -285,12 +285,46 @@ def run():
     # St. Agnes ran the free pilot, so no campaign fee invoices
 
     db.commit()
+    # The last few weeks' reminders, so the week navigator has history: most got done, a few slipped
+    for back in (28, 21, 14):
+        generate_tasks(db, today=TODAY - timedelta(days=back))
     created = generate_tasks(db)
+    this_monday = TODAY - timedelta(days=TODAY.weekday())
+    office = {u.parish_id: u.id for u in db.scalars(select(User).where(User.role == Role.business_manager)).all()}
+    rule_kind = {"birthday": InteractionKind.card, "anniversary": InteractionKind.card, "thank_you": InteractionKind.letter,
+                 "will_review": InteractionKind.letter}
+
+    def finish(task: Task, on: date):
+        task.status = TaskStatus.done
+        task.completed_at = datetime.combine(on, datetime.min.time()) + timedelta(hours=10 + task.id % 6)
+        task.completed_by = office.get(task.parish_id)
+        note = {"birthday": "Birthday card mailed", "anniversary": "Anniversary card mailed",
+                "thank_you": "Thank-you letter from the pastor sent", "check_in": "Called for their six-month check-in",
+                "will_review": "Sent a note suggesting a will review"}.get(task.rule, task.reason.replace("Follow up after", "Called after"))
+        db.add(Interaction(parish_id=task.parish_id, donor_id=task.donor_id, kind=rule_kind.get(task.rule, InteractionKind.call),
+                           date=on, user_id=task.completed_by, note=note))
+        letter = db.scalar(select(Letter).where(Letter.task_id == task.id))
+        if letter:
+            letter.status, letter.sent_on = LetterStatus.sent, on
+            letter.approved_by, letter.approved_on = agnes_pastor.id if task.parish_id == p["agnes"].id else None, on - timedelta(days=2)
+
+    open_tasks = db.scalars(select(Task).where(Task.status == TaskStatus.open).order_by(Task.id)).all()
+    for t in open_tasks:
+        # a few from last week slipped and are still overdue; anything older, or a card for a day that has passed, got done
+        slipped = t.id % 2 == 0 and t.due_on >= this_monday - timedelta(days=7) and (t.rule not in ("birthday", "anniversary") or t.due_on + timedelta(days=7) >= TODAY)
+        if t.due_on < this_monday and not slipped:
+            finish(t, min(t.due_on + timedelta(days=t.id % 3), this_monday - timedelta(days=1)))
+    # Earlier today the office already made a few check-in calls
+    for t in [t for t in open_tasks if t.status == TaskStatus.open and t.rule == "check_in"
+              and this_monday <= t.due_on < this_monday + timedelta(days=7)][:4]:
+        finish(t, TODAY)
+    db.commit()
 
     # Letters: Vested has drafted them all; the pastor already approved the two earliest birthday cards
     approved = 0
     for letter in db.scalars(select(Letter).join(Task, Letter.task_id == Task.id)
-                             .where(Letter.parish_id == p["agnes"].id, Letter.kind == "birthday").order_by(Task.due_on)).all()[:2]:
+                             .where(Letter.parish_id == p["agnes"].id, Letter.kind == "birthday", Task.status == TaskStatus.open)
+                             .order_by(Task.due_on)).all()[:2]:
         letter.status = LetterStatus.approved
         letter.approved_by = agnes_pastor.id
         letter.approved_on = TODAY

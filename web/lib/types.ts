@@ -23,6 +23,15 @@ export interface WeekTask {
   letter_delivery: "mail" | "email" | null;
   rule: string;
   occasion_on: string | null;
+  done?: boolean;
+  completed_on?: string | null;
+}
+
+export interface Occasion {
+  date: string;
+  kind: "birthday" | "anniversary";
+  donor_id: number;
+  household: string;
 }
 
 export interface RosterRow {
@@ -38,7 +47,13 @@ export interface RosterRow {
 export interface ParishDashboard {
   parish: { id: number; name: string; slug: string; town: string; diocese: string; households: number; pastor_name: string };
   today: string;
+  week_start: string;
+  week_end: string;
+  is_current_week: boolean;
   this_week: { rule: string; label: string; tasks: WeekTask[] }[];
+  done_this_week: WeekTask[];
+  summary: { done: number; total: number; attention: number; ready: number; with_pastor: number };
+  occasions: Occasion[];
   this_week_count: number;
   overdue_count: number;
   stats: {
@@ -155,6 +170,8 @@ export interface DonorDetail {
   }[];
   timeline: { id: number; date: string; kind: string; note: string; by: string | null }[];
   open_tasks: { id: number; reason: string; due_on: string; overdue: boolean }[];
+  letters?: { id: number; kind: string; subject: string; status: "draft" | "approved" | "sent"; delivery: "mail" | "email";
+    task_id: number | null; sent_on: string | null; drafted_on: string | null }[];
   life_events: { id: number; kind: string; date: string; note: string }[];
 }
 

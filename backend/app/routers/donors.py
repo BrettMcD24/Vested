@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import current_user, parish_access
 from ..models import (
+    Letter,
     Donor, Fund, GiftIntention, GiftStage, GiftType, Interaction, InteractionKind, LifeEvent, LifeEventKind, Role,
     Task, TaskStatus, User,
 )
@@ -60,6 +61,7 @@ def donor_detail(donor_id: int, user: User = Depends(current_user), db: Session 
         .order_by(Task.due_on)
     ).all()
     events = db.scalars(select(LifeEvent).where(LifeEvent.donor_id == d.id).order_by(LifeEvent.date.desc())).all()
+    letters = db.scalars(select(Letter).where(Letter.donor_id == d.id).order_by(Letter.id.desc())).all()
     return {
         "id": d.id, "parish_id": d.parish_id, "household_name": d.household_name, "first_names": d.first_names,
         "address": d.address, "phone": d.phone, "email": d.email,
@@ -78,6 +80,12 @@ def donor_detail(donor_id: int, user: User = Depends(current_user), db: Session 
             for t in tasks
         ],
         "life_events": [{"id": e.id, "kind": e.kind.value, "date": e.date.isoformat(), "note": e.note} for e in events],
+        "letters": [
+            {"id": l.id, "kind": l.kind, "subject": l.subject, "status": l.status.value, "delivery": l.delivery.value,
+             "task_id": l.task_id, "sent_on": l.sent_on and l.sent_on.isoformat(),
+             "drafted_on": l.drafted_on and l.drafted_on.isoformat()}
+            for l in letters
+        ],
     }
 
 

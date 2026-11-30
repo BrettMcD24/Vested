@@ -36,9 +36,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {open && <div className="no-print fixed inset-0 z-40 bg-ink/30 md:hidden" onClick={() => setOpen(false)} aria-hidden />}
-      <aside className={`no-print fixed inset-y-0 left-0 z-50 w-[260px] border-r border-line bg-sidebar transition-transform md:sticky md:top-0 md:h-screen md:w-auto md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
+      {/* The column itself carries the sidebar color so it runs the full height of long pages */}
+      <div className="no-print md:border-r md:border-line md:bg-sidebar">
+      <aside className={`no-print fixed inset-y-0 left-0 z-50 w-[260px] border-r border-line bg-sidebar transition-transform md:sticky md:top-0 md:h-screen md:w-auto md:translate-x-0 md:border-r-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
         <Sidebar onClose={() => setOpen(false)} />
       </aside>
+      </div>
 
       <div className="min-w-0">
         <p className="no-print border-b border-line px-6 py-1.5 text-[12px] text-ink-2">

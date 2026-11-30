@@ -117,3 +117,16 @@ export function monthDay(iso: string | null | undefined): string {
   const [, m, d] = iso.split("-").map(Number);
   return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${d}`;
 }
+
+// "Monday, November 30"
+export function weekdayDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+}
+
+// Monday of the week containing iso
+export function mondayOf(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return addDaysIso(iso, -((dt.getDay() + 6) % 7));
+}

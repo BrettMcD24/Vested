@@ -56,6 +56,17 @@ export function Badge({ children, tone = "neutral" }: { children: React.ReactNod
   return <Pill tone={map[tone]}>{children}</Pill>;
 }
 
+// Understated status: a small dot and plain text, for lists where a filled badge on every row would shout
+const dotTones = { neutral: "bg-ink-3", waiting: "bg-gold", ready: "bg-success", overdue: "bg-overdue", brand: "bg-burgundy" };
+export function StatusDot({ tone = "neutral", children }: { tone?: PillTone; children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-meta text-ink-2">
+      <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotTones[tone]}`} />
+      {children}
+    </span>
+  );
+}
+
 /* ---------- People ---------- */
 
 export function initials(name: string): string {
@@ -215,6 +226,26 @@ export function OverflowMenu({ items, label = "More actions" }: { items: MenuIte
 }
 
 /* ---------- Filters ---------- */
+
+// Quiet text tabs with an underline, for filters inside a panel
+export function TextTabs<T extends string>({ value, onChange, options, label }: {
+  value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number }[]; label?: string;
+}) {
+  return (
+    <div role="tablist" aria-label={label} className="flex flex-wrap gap-x-5 gap-y-1">
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <button key={o.value} role="tab" type="button" aria-selected={active} onClick={() => onChange(o.value)}
+                  className={`-mb-px border-b-2 pb-2 text-[13px] font-semibold transition-colors ${active ? "border-burgundy text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
+            {o.label}
+            {o.count !== undefined && <span className={`ml-1.5 font-normal tabular-nums ${active ? "text-burgundy" : "text-ink-3"}`}>{o.count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function FilterTabs<T extends string>({ value, onChange, options }: {
   value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number }[];

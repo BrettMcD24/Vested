@@ -19,19 +19,18 @@ export function LegacyOverview({ data, parishId }: { data: ParishDashboard; pari
   ] : [];
 
   return (
-    <section className="rounded-panel border border-line bg-surface p-4">
-      <h2 className="text-[13px] font-semibold text-ink-2">Parish legacy</h2>
-      <p className="mt-2 leading-snug text-ink">
-        <span className="font-display text-3xl text-burgundy">{data.stats.legacy_members}</span>{" "}
-        households have included {data.parish.name} in their plans.
-      </p>
-      <Link href={`/parish/${parishId}/households?status=members`} className="mt-2 inline-block text-sm font-semibold text-burgundy hover:underline">
-        View legacy members →
+    <section className="rounded-panel border border-line bg-surface p-5">
+      <h2 className="text-section font-semibold text-ink">Parish overview</h2>
+      <Link href={`/parish/${parishId}/households?status=members`}
+            className="mt-3 block rounded-control bg-gold-tint px-4 py-3 transition-colors hover:bg-[#efe4cc]">
+        <span className="font-display text-[26px] leading-tight text-burgundy">{data.stats.legacy_members} legacy households</span>
+        <span className="mt-0.5 block text-meta text-ink-2">have included {data.parish.name} in their plans · View members →</span>
       </Link>
 
       {c && (
-        <div className="mt-4 border-t border-line pt-3">
-          <p className="text-meta text-ink-2">
+        <div className="mt-4">
+          <h3 className="text-[13px] font-semibold text-ink-2">Campaign progress</h3>
+          <p className="mt-1 text-meta text-ink-3">
             Legacy Sunday {shortDate(c.legacy_sunday)}{c.will_crafting_sunday ? ` and Will-Crafting Sunday ${shortDate(c.will_crafting_sunday)}` : ""} · {c.households_reached.toLocaleString()} households reached
           </p>
           <dl className="mt-2 space-y-1.5 text-sm">

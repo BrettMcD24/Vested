@@ -50,48 +50,74 @@ def _at_least(stage: GiftStage, floor: GiftStage) -> bool:
     return STAGE_ORDER.index(stage.value) >= STAGE_ORDER.index(floor.value)
 
 
+def _task_out(t: Task, letter: Letter | None, today: date) -> dict:
+    d = t.donor
+    return {
+        "id": t.id,
+        "donor_id": d.id,
+        "household": d.household_name,
+        "reason": t.reason,
+        "due_on": _effective_due(t).isoformat(),
+        "overdue": t.status != TaskStatus.done and _effective_due(t) < today,
+        "done": t.status == TaskStatus.done,
+        "completed_on": t.completed_at and t.completed_at.date().isoformat(),
+        "preferred_contact": d.preferred_contact,
+        "phone": d.phone,
+        "anonymous": d.anonymous,
+        "letter_id": letter.id if letter else None,
+        "letter_status": letter.status.value if letter else None,
+        "letter_delivery": letter.delivery.value if letter else None,
+        "rule": t.rule,
+        # the day itself, for birthdays and anniversaries (the task is due a week before so the card arrives)
+        "occasion_on": (t.due_on + timedelta(days=7)).isoformat() if t.rule in ("birthday", "anniversary") else None,
+    }
+
+
+def _occurs_in(d: date | None, days: list[date]) -> date | None:
+    if not d:
+        return None
+    for day in days:
+        if (day.month, day.day) == (d.month, d.day) or (d.month == 2 and d.day == 29 and (day.month, day.day) == (2, 28)):
+            return day
+    return None
+
+
 @router.get("/parishes/{parish_id}/dashboard")
-def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def parish_dashboard(parish_id: int, week: date | None = None, user: User = Depends(current_user),
+                     db: Session = Depends(get_db)):
+    """week: the Monday of the week to show (defaults to this week). The current week also carries anything overdue."""
     parish_access(parish_id, user, db)
     parish = db.get(Parish, parish_id)
     if not parish:
         raise HTTPException(404, "Parish not found")
     today = date.today()
-    week_end = today + timedelta(days=7)
+    this_monday = today - timedelta(days=today.weekday())
+    week_start = (week - timedelta(days=week.weekday())) if week else this_monday
+    week_end = week_start + timedelta(days=7)
+    is_current = week_start == this_monday
 
     letters_by_task = {
         l.task_id: l for l in db.scalars(select(Letter).where(Letter.parish_id == parish_id)).all() if l.task_id
     }
 
-    # This week: open tasks due by the end of the week (overdue included), snoozed ones once their snooze ends
+    # Open tasks due in the week (the current week also carries everything overdue), and what got done in it
     tasks = db.scalars(
-        select(Task)
-        .options(selectinload(Task.donor))
-        .where(Task.parish_id == parish_id, Task.status.in_([TaskStatus.open, TaskStatus.snoozed]))
+        select(Task).options(selectinload(Task.donor)).where(Task.parish_id == parish_id)
     ).all()
-    due = [t for t in tasks if _effective_due(t) < week_end]  # today through the next 6 days
+    due = [
+        t for t in tasks
+        if t.status in (TaskStatus.open, TaskStatus.snoozed)
+        and _effective_due(t) < week_end and (is_current or _effective_due(t) >= week_start)
+    ]
     due.sort(key=lambda t: (_effective_due(t), t.rule))
+    done = [
+        t for t in tasks
+        if t.status == TaskStatus.done and t.completed_at and week_start <= t.completed_at.date() < week_end
+    ]
+    done.sort(key=lambda t: t.completed_at, reverse=True)
     groups: dict[str, list] = defaultdict(list)
     for t in due:
-        d = t.donor
-        letter = letters_by_task.get(t.id)
-        groups[t.rule].append({
-            "id": t.id,
-            "donor_id": d.id,
-            "household": d.household_name,
-            "reason": t.reason,
-            "due_on": _effective_due(t).isoformat(),
-            "overdue": _effective_due(t) < today,
-            "preferred_contact": d.preferred_contact,
-            "phone": d.phone,
-            "anonymous": d.anonymous,
-            "letter_id": letter.id if letter else None,
-            "letter_status": letter.status.value if letter else None,
-            "letter_delivery": letter.delivery.value if letter else None,
-            "rule": t.rule,
-            # the day itself, for birthdays and anniversaries (the task is due a week before so the card arrives)
-            "occasion_on": (t.due_on + timedelta(days=7)).isoformat() if t.rule in ("birthday", "anniversary") else None,
-        })
+        groups[t.rule].append(_task_out(t, letters_by_task.get(t.id), today))
     this_week = [
         {"rule": rule, "label": RULE_LABELS.get(rule, rule), "tasks": groups[rule]}
         for rule in RULE_LABELS if groups.get(rule)
@@ -113,8 +139,20 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
         else:
             member_timeline.append(point)
 
-    donors = db.scalars(select(Donor).where(Donor.parish_id == parish_id)).all()
+    donors = db.scalars(select(Donor).options(selectinload(Donor.intentions)).where(Donor.parish_id == parish_id)).all()
     donor_by_id = {d.id: d for d in donors}
+
+    # Birthdays and anniversaries that fall on each day of the week, for households who get cards
+    week_days = [week_start + timedelta(days=i) for i in range(7)]
+    occasions = []
+    for d in donors:
+        if not any(i.stage != GiftStage.stopped_at_table for i in d.intentions):
+            continue
+        for kind, when in (("birthday", d.birthday), ("anniversary", d.anniversary)):
+            day = _occurs_in(when, week_days)
+            if day:
+                occasions.append({"date": day.isoformat(), "kind": kind, "donor_id": d.id, "household": d.household_name})
+    occasions.sort(key=lambda o: (o["date"], o["kind"]))
     roster = sorted(
         (
             {
@@ -150,7 +188,19 @@ def parish_dashboard(parish_id: int, user: User = Depends(current_user), db: Ses
             "diocese": parish.diocese, "households": parish.households, "pastor_name": parish.pastor_name,
         },
         "today": today.isoformat(),
+        "week_start": week_start.isoformat(),
+        "week_end": (week_end - timedelta(days=1)).isoformat(),
+        "is_current_week": is_current,
         "this_week": this_week,
+        "done_this_week": [_task_out(t, letters_by_task.get(t.id), today) for t in done],
+        "summary": {
+            "done": len(done),
+            "total": len(done) + len(due),
+            "attention": sum(1 for t in due if _effective_due(t) < today),
+            "ready": sum(1 for t in due if (l := letters_by_task.get(t.id)) and l.status == LetterStatus.approved),
+            "with_pastor": sum(1 for t in due if (l := letters_by_task.get(t.id)) and l.status == LetterStatus.draft),
+        },
+        "occasions": occasions,
         "this_week_count": len(due),
         "overdue_count": sum(1 for t in due if _effective_due(t) < today),
         "stats": {
