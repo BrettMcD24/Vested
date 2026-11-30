@@ -35,6 +35,19 @@ def _donor(donor_id: int, user: User, db: Session) -> Donor:
     return donor
 
 
+def _intention_out(i: GiftIntention, user: User) -> dict:
+    out = {
+        "id": i.id, "type": i.type.value, "percent": float(i.percent) if i.percent else None,
+        "fund_id": i.fund_id, "fund": i.fund.name if i.fund else None, "stage": i.stage.value,
+        "documented_on": i.documented_on and i.documented_on.isoformat(), "source": i.source,
+    }
+    if user.role == Role.vested_admin:  # dollar figures stay out of the parish's view
+        out["est_amount"] = float(i.est_amount) if i.est_amount else None
+        out["received_amount"] = float(i.received_amount) if i.received_amount else None
+        out["received_on"] = i.received_on and i.received_on.isoformat()
+    return out
+
+
 @router.get("/donors/{donor_id}")
 def donor_detail(donor_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     d = _donor(donor_id, user, db)
@@ -53,13 +66,8 @@ def donor_detail(donor_id: int, user: User = Depends(current_user), db: Session 
         "birthday": d.birthday and d.birthday.isoformat(), "anniversary": d.anniversary and d.anniversary.isoformat(),
         "preferred_contact": d.preferred_contact, "anonymous": d.anonymous, "attorney": d.attorney, "notes": d.notes,
         "can_edit": user.role != Role.pastor,
-        "intentions": [
-            {"id": i.id, "type": i.type.value, "est_amount": float(i.est_amount) if i.est_amount else None,
-             "percent": float(i.percent) if i.percent else None, "fund_id": i.fund_id,
-             "fund": i.fund.name if i.fund else None, "stage": i.stage.value,
-             "documented_on": i.documented_on and i.documented_on.isoformat()}
-            for i in d.intentions
-        ],
+        "show_amounts": user.role == Role.vested_admin,
+        "intentions": [_intention_out(i, user) for i in d.intentions],
         "timeline": [
             {"id": x.id, "date": x.date.isoformat(), "kind": x.kind.value, "note": x.note, "by": users.get(x.user_id)}
             for x in interactions
@@ -100,10 +108,16 @@ def update_donor(donor_id: int, body: DonorPatch, user: User = Depends(current_u
 
 class IntentionPatch(BaseModel):
     type: GiftType | None = None
-    est_amount: float | None = None
     percent: float | None = None
     fund_id: int | None = None
     stage: GiftStage | None = None
+    # Vested team only
+    est_amount: float | None = None
+    received_amount: float | None = None
+    received_on: datetime.date | None = None
+
+
+VESTED_ONLY_FIELDS = {"est_amount", "received_amount", "received_on"}
 
 
 @router.patch("/intentions/{intention_id}")
@@ -115,15 +129,20 @@ def update_intention(intention_id: int, body: IntentionPatch, user: User = Depen
     parish_access(i.parish_id, user, db)
     _can_edit(user)
     data = body.model_dump(exclude_unset=True)
+    if VESTED_ONLY_FIELDS & data.keys() and user.role != Role.vested_admin:
+        raise HTTPException(403, "Gift amounts are tracked by the Vested team")
     if "fund_id" in data and data["fund_id"] is not None:
         fund = db.get(Fund, data["fund_id"])
         if not fund or fund.parish_id != i.parish_id:
             raise HTTPException(400, "Fund not found")
     for field, val in data.items():
         setattr(i, field, val)
-    # Moving into Documented stamps the date, which triggers the thank-you reminder
-    if i.stage in (GiftStage.documented, GiftStage.confirmed) and not i.documented_on:
+    # Telling the parish stamps the date, which triggers the thank-you letter
+    if i.stage in (GiftStage.told_parish, GiftStage.received) and not i.documented_on:
         i.documented_on = date.today()
+    if data.get("received_amount") and i.stage != GiftStage.received:
+        i.stage = GiftStage.received
+        i.received_on = i.received_on or date.today()
     db.commit()
     generate_tasks(db, parish_id=i.parish_id)
     return {"ok": True}

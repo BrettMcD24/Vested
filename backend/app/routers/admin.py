@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import current_user, require_admin
 from ..models import (
-    Campaign, Invoice, Parish, PipelineStage, Role, Subscription, SubscriptionStatus, Task, TaskStatus, User,
+    Campaign, GiftIntention, GiftStage, Invoice, Parish, PipelineStage, Role, Subscription, SubscriptionStatus, Task, TaskStatus, User,
 )
 from ..reminders import generate_tasks
 
@@ -51,6 +51,17 @@ def admin_dashboard(_: User = Depends(require_admin), db: Session = Depends(get_
     )
     campaigns = {c.parish_id: c for c in db.scalars(select(Campaign).order_by(Campaign.first_weekend)).all()}
 
+    # Dollars live here only: the parish view never shows them
+    gifts: dict[int, dict] = {}
+    for i in db.scalars(select(GiftIntention)).all():
+        g = gifts.setdefault(i.parish_id, {"members": 0, "estimated": 0.0, "received": 0.0, "received_count": 0})
+        if i.stage in (GiftStage.told_parish, GiftStage.received):
+            g["members"] += 1
+            g["estimated"] += float(i.est_amount or 0)
+        if i.received_amount:
+            g["received"] += float(i.received_amount)
+            g["received_count"] += 1
+
     inv_by_parish: dict[int, list[Invoice]] = {}
     for inv in invoices:
         inv_by_parish.setdefault(inv.parish_id, []).append(inv)
@@ -71,7 +82,12 @@ def admin_dashboard(_: User = Depends(require_admin), db: Session = Depends(get_
             "fee_installments": len(fees),
             "subscription": sub.status.value if sub else None,
             "overdue_tasks": overdue.get(p.id, 0),
-            "documented_gifts": camp.documented_gifts if camp else None,
+            "slug": p.slug,
+            "legacy_members": gifts.get(p.id, {}).get("members", 0),
+            "estimated_gifts": gifts.get(p.id, {}).get("estimated", 0.0),
+            "received_gifts": gifts.get(p.id, {}).get("received", 0.0),
+            "received_count": gifts.get(p.id, {}).get("received_count", 0),
+            "legacy_sunday": camp.first_weekend.isoformat() if camp else None,
             "lost_reason": p.lost_reason,
         })
 
@@ -88,6 +104,9 @@ def admin_dashboard(_: User = Depends(require_admin), db: Session = Depends(get_
             "mrr": sum(float(s.monthly_amount) for s in active_subs),
             "fees_outstanding": sum(float(i.amount) for i in invoices if i.invoiced_on and not i.paid_on),
             "parishes_with_overdue": sum(1 for v in overdue.values() if v),
+            "legacy_members": sum(g["members"] for g in gifts.values()),
+            "estimated_gifts": sum(g["estimated"] for g in gifts.values()),
+            "received_gifts": sum(g["received"] for g in gifts.values()),
         },
         "pipeline": [{"stage": s, "count": stage_counts.get(s, 0)} for s in PIPELINE_ORDER],
         "parishes": rows,

@@ -1,11 +1,22 @@
+// The pitch's words: stop at a table, take the language home, act, tell the parish.
 export const GIFT_STAGE_LABELS: Record<string, string> = {
-  interested: "Interested",
-  card_returned: "Card returned",
-  met: "Met",
-  documented: "Documented",
-  confirmed: "Confirmed in writing",
+  stopped_at_table: "Stopped at table",
+  took_language: "Took bequest language",
+  acted: "Acted",
+  told_parish: "Told the parish",
   received: "Gift received",
 };
+
+export const GIFT_STAGE_HELP: Record<string, string> = {
+  stopped_at_table: "Stopped at a table after Mass",
+  took_language: "Took the bequest language home",
+  acted: "Contacted an attorney, updated a beneficiary form, or signed a will on site",
+  told_parish: "Told the parish the gift is in their plan: a legacy member",
+  received: "The parish received the gift",
+};
+
+// The demo label, shown on every screen
+export const DEMO_NOTICE = "Illustrative demo: all St. Agnes data shown is fictional and for demonstration only.";
 
 export const PIPELINE_LABELS: Record<string, string> = {
   prospect: "Prospect",

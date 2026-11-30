@@ -1,6 +1,79 @@
 @import "tailwindcss";
 
-/* Basic styling on purpose: the visual overhaul comes later. */
-body {
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+/* Vested brand, taken from the pitch deck: burgundy, dark brown, cream and gold;
+   Playfair Display for headings and the wordmark, Lora for text. */
+@theme {
+  --color-burgundy: #5b1a24;
+  --color-burgundy-deep: #45131b;
+  --color-ink: #2b1d1a;
+  --color-body: #5a4a42;
+  --color-muted: #7d6c61;
+  --color-cream: #f6efe2;
+  --color-paper: #fffdf8;
+  --color-gold: #b38a32;
+  --color-gold-light: #d4b26a;
+  --color-taupe: #cdbfa8;
+  --color-taupe-light: #e8dfd0;
+  --color-good: #3f6b3a;
+
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-body: "Lora", Georgia, "Times New Roman", serif;
+}
+
+/* Base styles sit in Tailwind's base layer so utility classes (e.g. text-cream) can override them */
+@layer base {
+  html {
+    background: var(--color-cream);
+  }
+
+  body {
+    font-family: var(--font-body);
+    color: var(--color-body);
+    background: var(--color-cream);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    color: var(--color-ink);
+    font-weight: 500;
+  }
+
+  /* Playfair's default old-style numerals bounce; lining numerals read cleanly in stats */
+  .font-display,
+  h1,
+  h2,
+  h3 {
+    font-variant-numeric: lining-nums;
+  }
+}
+
+/* Tables read as quiet ledgers */
+.ledger th {
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  text-align: left;
+  padding: 0 1rem 0.5rem 0;
+}
+.ledger td {
+  padding: 0.5rem 1rem 0.5rem 0;
+  border-top: 1px solid var(--color-taupe-light);
+  vertical-align: top;
+}
+
+/* Printed letters: only the letter, on plain paper */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body {
+    background: white !important;
+  }
 }

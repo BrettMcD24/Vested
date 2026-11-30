@@ -22,22 +22,37 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiGet<DemoUser[]>("/api/users")
-      .then((list) => {
-        setUsers(list);
-        let saved: number | null = null;
-        try {
-          saved = Number(localStorage.getItem(STORAGE_KEY)) || null;
-        } catch {}
-        const fallback = list.find((u) => u.role === "business_manager") ?? list[0];
-        const chosen = list.find((u) => u.id === saved) ?? fallback;
-        if (chosen) {
-          setApiUser(chosen.id);
-          setUserIdState(chosen.id);
-        }
-      })
-      .catch(() => setUsers([]))
-      .finally(() => setLoading(false));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    // If the backend isn't up yet, keep trying every 3 seconds instead of sitting on "Loading..."
+    const load = () => {
+      apiGet<DemoUser[]>("/api/users")
+        .then((list) => {
+          if (stopped) return;
+          setUsers(list);
+          let saved: number | null = null;
+          try {
+            saved = Number(localStorage.getItem(STORAGE_KEY)) || null;
+          } catch {}
+          const fallback = list.find((u) => u.role === "business_manager") ?? list[0];
+          const chosen = list.find((u) => u.id === saved) ?? fallback;
+          if (chosen) {
+            setApiUser(chosen.id);
+            setUserIdState(chosen.id);
+          }
+          setLoading(false);
+        })
+        .catch(() => {
+          if (stopped) return;
+          setLoading(false);
+          timer = setTimeout(load, 3000);
+        });
+    };
+    load();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   const value = useMemo<UserCtx>(() => {

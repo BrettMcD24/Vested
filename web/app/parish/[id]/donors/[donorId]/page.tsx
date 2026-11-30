@@ -5,13 +5,10 @@ import { useParams } from "next/navigation";
 import useSWR from "swr";
 import { useState } from "react";
 import { apiSend, swrFetcher } from "@/lib/api";
-import { GIFT_STAGE_LABELS, GIFT_TYPE_LABELS, money, shortDate } from "@/lib/format";
+import { GIFT_STAGE_HELP, GIFT_STAGE_LABELS, GIFT_TYPE_LABELS, money, shortDate } from "@/lib/format";
 import type { DonorDetail, Fund } from "@/lib/types";
 import { useUser } from "@/components/user-context";
-import { Card } from "@/components/ui";
-
-const input = "w-full rounded border border-gray-300 px-2 py-1";
-const button = "rounded border border-gray-400 px-3 py-1 hover:bg-gray-100 disabled:opacity-50";
+import { Badge, Button, Card, inputClass as input } from "@/components/ui";
 
 const KIND_LABELS: Record<string, string> = {
   call: "Call", letter: "Letter", visit: "Visit", card: "Card", email: "Email", note: "Note",
@@ -27,34 +24,34 @@ export default function DonorDetailPage() {
   const { data, error, mutate } = useSWR<DonorDetail>(user ? [`/api/donors/${donorId}`, user.id] : null, swrFetcher);
   const { data: funds } = useSWR<Fund[]>(user ? [`/api/parishes/${id}/funds`, user.id] : null, swrFetcher);
 
-  if (error) return <p className="text-red-700">{error.message}</p>;
-  if (!data) return <p>Loading...</p>;
+  if (error) return <main className="mx-auto max-w-6xl px-4 py-8 text-burgundy">{error.message}</main>;
+  if (!data) return <main className="mx-auto max-w-6xl px-4 py-8">Loading...</main>;
 
   return (
-    <div className="space-y-6">
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
       <div>
-        <Link href={`/parish/${id}/donors`} className="text-sm underline">Back to legacy donors</Link>
-        <h1 className="mt-1 text-2xl font-semibold">
+        <Link href={`/parish/${id}/donors`} className="text-sm text-muted hover:text-burgundy">← Legacy list</Link>
+        <h1 className="mt-1 flex flex-wrap items-center gap-3 text-3xl">
           {data.household_name}
-          {data.anonymous && <span className="ml-2 align-middle rounded bg-gray-200 px-1.5 text-xs font-normal">Anonymous</span>}
+          {data.anonymous && <Badge>Anonymous</Badge>}
         </h1>
-        {!data.can_edit && <p className="text-sm text-gray-600">You can log contacts and notes. The parish office edits donor details.</p>}
+        {!data.can_edit && <p className="text-sm text-muted">You can log contacts and notes. The parish office edits donor details.</p>}
       </div>
 
       <div className="grid gap-6 md:grid-cols-3">
         <div className="space-y-6 md:col-span-2">
           {data.intentions.map((g) => (
-            <GiftCard key={JSON.stringify(g)} gift={g} funds={funds ?? []} canEdit={data.can_edit} onSaved={mutate} />
+            <GiftCard key={JSON.stringify(g)} gift={g} funds={funds ?? []} canEdit={data.can_edit} showAmounts={data.show_amounts} onSaved={mutate} />
           ))}
           <OpenTasks tasks={data.open_tasks} onChange={mutate} />
           <LogContact donorId={data.id} onSaved={mutate} />
           <Card title="Timeline">
-            {data.timeline.length === 0 && <p className="text-sm text-gray-600">No contact logged yet.</p>}
-            <ul className="space-y-1.5 text-sm">
+            {data.timeline.length === 0 && <p className="text-sm text-muted">No contact logged yet.</p>}
+            <ul className="space-y-2 text-sm">
               {data.timeline.map((t) => (
                 <li key={t.id}>
-                  <span className="text-gray-600">{shortDate(t.date)}</span> · <b className="font-medium">{KIND_LABELS[t.kind]}</b>: {t.note}
-                  {t.by && <span className="text-gray-600"> ({t.by})</span>}
+                  <span className="text-muted">{shortDate(t.date)}</span> · <b className="font-medium text-ink">{KIND_LABELS[t.kind]}</b>: {t.note}
+                  {t.by && <span className="text-muted"> ({t.by})</span>}
                 </li>
               ))}
             </ul>
@@ -66,12 +63,12 @@ export default function DonorDetailPage() {
           <LifeEvents donor={data} onSaved={mutate} />
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 
-function GiftCard({ gift, funds, canEdit, onSaved }: {
-  gift: DonorDetail["intentions"][number]; funds: Fund[]; canEdit: boolean; onSaved: () => void;
+function GiftCard({ gift, funds, canEdit, showAmounts, onSaved }: {
+  gift: DonorDetail["intentions"][number]; funds: Fund[]; canEdit: boolean; showAmounts: boolean; onSaved: () => void;
 }) {
   const [form, setForm] = useState(gift);
   const [saving, setSaving] = useState(false);
@@ -81,8 +78,9 @@ function GiftCard({ gift, funds, canEdit, onSaved }: {
     setSaving(true);
     try {
       await apiSend(`/api/intentions/${gift.id}`, "PATCH", {
-        stage: form.stage, type: form.type, fund_id: form.fund_id,
-        est_amount: form.est_amount, percent: form.percent,
+        stage: form.stage, type: form.type, fund_id: form.fund_id, percent: form.percent,
+        // dollar amounts are tracked by the Vested team only
+        ...(showAmounts ? { est_amount: form.est_amount, received_amount: form.received_amount, received_on: form.received_on || null } : {}),
       });
       onSaved();
     } finally {
@@ -93,12 +91,11 @@ function GiftCard({ gift, funds, canEdit, onSaved }: {
   if (!canEdit) {
     return (
       <Card title="Planned gift">
-        <dl className="grid grid-cols-2 gap-y-1 text-sm">
-          <dt>Stage</dt><dd>{GIFT_STAGE_LABELS[gift.stage]}</dd>
-          <dt>Type</dt><dd>{GIFT_TYPE_LABELS[gift.type]}</dd>
-          <dt>Amount</dt><dd>{gift.est_amount ? money(gift.est_amount) : gift.percent ? `${gift.percent}%` : "-"}</dd>
-          <dt>Fund</dt><dd>{gift.fund ?? "Not designated"}</dd>
-          <dt>Documented</dt><dd>{gift.documented_on ? shortDate(gift.documented_on) : "-"}</dd>
+        <dl className="grid grid-cols-2 gap-y-1.5 text-sm">
+          <dt className="text-muted">Stage</dt><dd className="text-ink">{GIFT_STAGE_LABELS[gift.stage]}</dd>
+          <dt className="text-muted">Type</dt><dd className="text-ink">{GIFT_TYPE_LABELS[gift.type]}{gift.percent ? `, ${gift.percent}%` : ""}</dd>
+          <dt className="text-muted">Supports</dt><dd className="text-ink">{gift.fund ?? "Not chosen yet"}</dd>
+          <dt className="text-muted">Told the parish</dt><dd className="text-ink">{gift.documented_on ? shortDate(gift.documented_on) : "-"}</dd>
         </dl>
       </Card>
     );
@@ -117,10 +114,6 @@ function GiftCard({ gift, funds, canEdit, onSaved }: {
             {Object.entries(GIFT_TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-        <label>Estimated amount ($)
-          <input className={input} type="number" min={0} step={1000} value={form.est_amount ?? ""}
-                 onChange={(e) => setForm({ ...form, est_amount: e.target.value ? Number(e.target.value) : null })} />
-        </label>
         <label>Percent of estate
           <input className={input} type="number" min={0} max={100} value={form.percent ?? ""}
                  onChange={(e) => setForm({ ...form, percent: e.target.value ? Number(e.target.value) : null })} />
@@ -128,14 +121,35 @@ function GiftCard({ gift, funds, canEdit, onSaved }: {
         <label className="sm:col-span-2">Supports
           <select className={input} value={form.fund_id ?? ""}
                   onChange={(e) => setForm({ ...form, fund_id: e.target.value ? Number(e.target.value) : null })}>
-            <option value="">Not designated</option>
+            <option value="">Not chosen yet</option>
             {funds.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
         </label>
+        <p className="text-xs text-muted sm:col-span-2">{GIFT_STAGE_HELP[form.stage]}</p>
       </div>
+      {showAmounts && (
+        <div className="mt-4 rounded border border-gold-light bg-gold-light/10 p-3">
+          <div className="mb-2 text-xs uppercase tracking-[0.08em] text-gold">Vested team only: never shown to the parish</div>
+          <div className="grid gap-3 text-sm sm:grid-cols-3">
+            <label>Estimated amount ($)
+              <input className={input} type="number" min={0} step={1000} value={form.est_amount ?? ""}
+                     onChange={(e) => setForm({ ...form, est_amount: e.target.value ? Number(e.target.value) : null })} />
+            </label>
+            <label>Received ($)
+              <input className={input} type="number" min={0} step={1000} value={form.received_amount ?? ""}
+                     onChange={(e) => setForm({ ...form, received_amount: e.target.value ? Number(e.target.value) : null })} />
+            </label>
+            <label>Received on
+              <input className={input} type="date" value={form.received_on ?? ""}
+                     onChange={(e) => setForm({ ...form, received_on: e.target.value || null })} />
+            </label>
+          </div>
+          {gift.est_amount ? <p className="mt-2 text-xs text-muted">Estimate on file: {money(gift.est_amount)}</p> : null}
+        </div>
+      )}
       <div className="mt-3 flex items-center gap-3 text-sm">
-        <button className={button} disabled={!dirty || saving} onClick={save}>Save gift</button>
-        {gift.documented_on && <span className="text-gray-600">Documented {shortDate(gift.documented_on)}</span>}
+        <Button variant="primary" disabled={!dirty || saving} onClick={save}>Save gift</Button>
+        {gift.documented_on && <span className="text-muted">Told the parish {shortDate(gift.documented_on)}</span>}
       </div>
     </Card>
   );
@@ -148,14 +162,14 @@ function OpenTasks({ tasks, onChange }: { tasks: DonorDetail["open_tasks"]; onCh
   }
   return (
     <Card title="Coming up">
-      {tasks.length === 0 && <p className="text-sm text-gray-600">Nothing scheduled.</p>}
-      <ul className="divide-y divide-gray-200 text-sm">
+      {tasks.length === 0 && <p className="text-sm text-muted">Nothing scheduled.</p>}
+      <ul className="divide-y divide-taupe-light text-sm">
         {tasks.map((t) => (
           <li key={t.id} className="flex flex-wrap items-center gap-3 py-2">
             <span className="flex-1">{t.reason}</span>
-            <span className={t.overdue ? "text-red-700" : "text-gray-600"}>{t.overdue ? "Overdue, " : "Due "}{shortDate(t.due_on)}</span>
-            <button className={button} onClick={() => act(t.id, "complete")}>Done</button>
-            <button className={button} onClick={() => act(t.id, "snooze")}>Snooze 1 week</button>
+            <span className={t.overdue ? "font-medium text-burgundy" : "text-muted"}>{t.overdue ? "Overdue, " : "Due "}{shortDate(t.due_on)}</span>
+            <Button variant="primary" onClick={() => act(t.id, "complete")}>Done</Button>
+            <Button variant="quiet" onClick={() => act(t.id, "snooze")}>Snooze a week</Button>
           </li>
         ))}
       </ul>
@@ -182,12 +196,12 @@ function LogContact({ donorId, onSaved }: { donorId: number; onSaved: () => void
   return (
     <Card title="Log a contact">
       <div className="flex flex-wrap gap-2 text-sm">
-        <select className="rounded border border-gray-300 px-2 py-1" value={kind} onChange={(e) => setKind(e.target.value)}>
+        <select className={`${input} w-auto`} value={kind} onChange={(e) => setKind(e.target.value)}>
           {Object.entries(KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <input className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1" placeholder="What happened?"
+        <input className={`${input} min-w-0 flex-1`} placeholder="What happened?"
                value={note} onChange={(e) => setNote(e.target.value)} />
-        <button className={button} disabled={!note.trim() || saving} onClick={save}>Log</button>
+        <Button variant="primary" disabled={!note.trim() || saving} onClick={save}>Log</Button>
       </div>
     </Card>
   );
@@ -214,7 +228,7 @@ function ContactCard({ donor, onSaved }: { donor: DonorDetail; onSaved: () => vo
           {donor.birthday && <div>Birthday {shortDate(donor.birthday)}</div>}
           {donor.anniversary && <div>Anniversary {shortDate(donor.anniversary)}</div>}
           {donor.attorney && <div>Attorney: {donor.attorney}</div>}
-          {donor.notes && <div className="pt-2 text-gray-700">{donor.notes}</div>}
+          {donor.notes && <div className="pt-2 text-ink">{donor.notes}</div>}
         </dl>
       </Card>
     );
@@ -259,13 +273,13 @@ function ContactCard({ donor, onSaved }: { donor: DonorDetail; onSaved: () => vo
         </label>
         {text("attorney", "Their attorney or advisor")}
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={form.anonymous} onChange={(e) => setForm({ ...form, anonymous: e.target.checked })} />
+          <input type="checkbox" className="accent-burgundy" checked={form.anonymous} onChange={(e) => setForm({ ...form, anonymous: e.target.checked })} />
           Keep anonymous (hidden from legacy society lists)
         </label>
         <label className="block">Notes
           <textarea className={input} rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
         </label>
-        <button className={button} disabled={!dirty || saving} onClick={save}>Save contact</button>
+        <Button variant="primary" disabled={!dirty || saving} onClick={save}>Save contact</Button>
       </div>
     </Card>
   );
@@ -286,7 +300,7 @@ function LifeEvents({ donor, onSaved }: { donor: DonorDetail; onSaved: () => voi
   return (
     <Card title="Life events">
       <ul className="mb-3 space-y-1 text-sm">
-        {donor.life_events.length === 0 && <li className="text-gray-600">None logged.</li>}
+        {donor.life_events.length === 0 && <li className="text-muted">None logged.</li>}
         {donor.life_events.map((e) => (
           <li key={e.id}>{shortDate(e.date)} · {LIFE_EVENT_LABELS[e.kind]}{e.note ? `: ${e.note}` : ""}</li>
         ))}
@@ -297,8 +311,8 @@ function LifeEvents({ donor, onSaved }: { donor: DonorDetail; onSaved: () => voi
         </select>
         <input className={input} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         <input className={input} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-        <button className={button} disabled={!date} onClick={save}>Add event</button>
-        <p className="text-xs text-gray-600">Adds a follow-up two weeks after the event.</p>
+        <Button disabled={!date} onClick={save}>Add event</Button>
+        <p className="text-xs text-muted">Adds a follow-up two weeks after the event.</p>
       </div>
     </Card>
   );
