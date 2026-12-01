@@ -170,6 +170,14 @@ export function EmptyState({ title, children, action }: { title: string; childre
 }
 
 export function ErrorState({ error, onRetry }: { error: Error; onRetry?: () => void }) {
+  // The hosted demo server is starting up: the notice at the top explains, and the data retries on its own
+  if (error?.name === "ServerWakingError") {
+    return (
+      <div role="status" className="rounded-panel border border-line bg-surface px-4 py-3 text-sm text-ink-2">
+        Loading as soon as the demo server is awake…
+      </div>
+    );
+  }
   return (
     <div role="alert" className="rounded-panel border border-overdue/30 bg-overdue-tint px-4 py-3 text-sm text-overdue">
       <p className="font-semibold">Something went wrong</p>
