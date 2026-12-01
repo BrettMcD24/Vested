@@ -31,7 +31,7 @@ def startup():
 
 @app.get("/")
 def root():
-    return {"message": "Vested API is running. Open http://localhost:3000 for the app.", "docs": "/docs"}
+    return {"message": "Vested API is running. Open the Vested web app to use it.", "docs": "/docs"}
 
 
 @app.get("/api/health")
