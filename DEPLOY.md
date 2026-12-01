@@ -43,8 +43,9 @@ latest one, click **...**, then **Redeploy**.
 ## 3. Before you send the link
 
 Render's free service sleeps after about 15 minutes with no visitors. The first visit after that takes
-30-60 seconds to wake it, and the site may show "Couldn't load" in the meantime (the **Try again** button
-fixes it). Open your Render health link a minute before your professor does, or tell him the first load is slow.
+30-60 seconds to wake it. The site shows "Waking up the demo server. This takes about 30 seconds." at the top
+and loads on its own when the server is ready. To skip the wait entirely, open your Render health link a minute
+beforehand, or have a free monitor (UptimeRobot or cron-job.org) visit `/api/health` every 10 minutes.
 
 Every time Render wakes up or redeploys, the demo data resets to the original fictional St. Agnes data,
 so anything clicked during a demo is wiped clean for the next person.

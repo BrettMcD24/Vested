@@ -9,7 +9,7 @@ import { useParams } from "next/navigation";
 import useSWR from "swr";
 import { useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, Church, Copy, Mail, Paintbrush, Printer, X } from "lucide-react";
-import { apiGet, apiSend } from "@/lib/api";
+import { apiGet, apiSend, isWaking } from "@/lib/api";
 import type { LegacyPageData } from "@/lib/types";
 import { useUser } from "@/components/user-context";
 import { Button, inputClass, textareaClass } from "@/components/ui";
@@ -50,7 +50,7 @@ export default function LegacyPage() {
     showHelp: true,
   });
 
-  if (error) return <main className="mx-auto max-w-3xl px-4 py-16 text-center">This parish page could not be found.</main>;
+  if (error && !isWaking(error)) return <main className="mx-auto max-w-3xl px-4 py-16 text-center">This parish page could not be found.</main>;
   if (!data) return <main className="min-h-screen bg-paper" aria-busy="true" />;
   const { parish } = data;
   const full = saintName(parish.name);

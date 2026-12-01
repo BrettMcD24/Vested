@@ -14,6 +14,7 @@ import "./globals.css";
 import { UserProvider } from "@/components/user-context";
 import { AppShell } from "@/components/app-shell";
 import { ToastProvider } from "@/components/toast";
+import { RetryWhileWaking, WakingNotice } from "@/components/waking-notice";
 
 export const metadata: Metadata = {
   title: "Vested",
@@ -24,6 +25,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="h-full">
       <body className="min-h-full">
+        <WakingNotice />
+        <RetryWhileWaking>
         <UserProvider>
           <ToastProvider>
             {/* The shell reads the URL, so it sits in its own boundary */}
@@ -34,6 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Suspense>
           </ToastProvider>
         </UserProvider>
+        </RetryWhileWaking>
       </body>
     </html>
   );
